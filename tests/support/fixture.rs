@@ -2,7 +2,8 @@
 //! planrun-exec and planrun-cli (included with `#[path]`; D2 keeps the workspace at four
 //! crates). Never inside this repository: the copy lives under the OS temp directory, and every
 //! git call gets an environment that keeps the user's configuration out (no system config, an
-//! empty global config, a ceiling above the copy).
+//! empty global config, a ceiling above the copy) and a cache directory of its own for the
+//! shells (`XDG_CACHE_HOME`).
 
 #![allow(dead_code)]
 
@@ -87,6 +88,11 @@ impl Fixture {
             (
                 OsString::from("GIT_CEILING_DIRECTORIES"),
                 self.base.clone().into_os_string(),
+            ),
+            // pwsh's startup profile on Unix: shared, concurrent sessions corrupt it.
+            (
+                OsString::from("XDG_CACHE_HOME"),
+                self.base.join("cache").into_os_string(),
             ),
             var("GIT_AUTHOR_NAME", "planrun test"),
             var("GIT_AUTHOR_EMAIL", "test@planrun.invalid"),

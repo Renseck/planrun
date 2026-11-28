@@ -1544,3 +1544,19 @@ review (docs/superpowers/specs/2026-11-28-p8-less-wall-of-text-design.md).
   footer is one row at every size: the contextual keys as `key label`, `? all keys` last and
   always shown, the update indicator bottom-right. The plans directory moves to the Plans band
   (`5 in ./plans`); the target is the header's first crumb.
+
+## D99 A shell is probed once per process
+
+Amends D63.
+
+- **`shell::locate` probes each shell once per planrun process** and keeps the answer, the
+  program or why it is unavailable, for every later session. Before, every session start ran
+  the probe again: one extra process per session (D25), and on Linux a dozen concurrent pwsh
+  probes in the tests, which share pwsh's startup profile in `~/.cache/powershell` and
+  corrupted it, after which every pwsh crashed at startup (`FileLoadException: The given
+  assembly name was invalid`). A shell installed while planrun runs is not seen until the next
+  start.
+- **Tests keep their state in the fixture.** Besides the git configuration, `Fixture::env`
+  sets `XDG_CACHE_HOME` to a directory of the copy, so each test's sessions have their own
+  pwsh cache. The Linux CI failures of the run lock (a forked child sharing an `flock`), the
+  snapshots (background `git maintenance`) and pwsh were all state shared outside a fixture.

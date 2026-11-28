@@ -104,9 +104,11 @@ feature of planrun-cli (D82).
   `tests/corpus/synthetic/` with its snapshot.
 - Execution tests run on a temporary copy of `tests/fixtures/greeter` (`git init` in the copy),
   never on this repository: `tests/support/fixture.rs` makes one under the OS temp directory,
-  with an environment that keeps the user's git configuration out. Exec tests build the IR by
-  hand (`crates/planrun-exec/tests/support/ir.rs`, D2); tests that need a parsed plan live in
-  planrun-cli.
+  with an environment that keeps the user's git configuration out. A test keeps its state in
+  its fixture (git config, the shells' `XDG_CACHE_HOME`), never in the runner's home or in
+  state shared with parallel tests (D99): Linux CI runs them concurrently and fast. Exec tests
+  build the IR by hand (`crates/planrun-exec/tests/support/ir.rs`, D2); tests that need a
+  parsed plan live in planrun-cli.
 - Shell tests (`crates/planrun-exec/tests/shell.rs`) skip a missing shell with a message;
   `PLANRUN_REQUIRE_SHELLS=1` makes it a failure, and every plan's verification sets it (D63).
 - Runner tests (`crates/planrun-exec/tests/runner.rs`, `resume.rs`) drive the runner with a

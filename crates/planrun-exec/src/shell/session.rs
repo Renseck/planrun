@@ -8,6 +8,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command};
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -61,12 +62,28 @@ pub(super) trait Dialect: Send {
     fn cwd(&self, reported: String) -> PathBuf;
 }
 
-/// Finds the shell planrun runs for `shell` (D63) and checks it with a probe.
+/// What a probe found: the program, or the shell's name and why it is unavailable.
+type Located = Result<PathBuf, (&'static str, String)>;
+
+/// Finds the shell planrun runs for `shell` (D63) and checks it with a probe, once per process
+/// (D99): later calls give the first answer.
 pub fn locate(shell: Shell) -> Result<PathBuf, ShellError> {
-    match shell {
-        Shell::Pwsh => pwsh::locate(),
-        Shell::Bash => bash::locate(),
-    }
+    static PWSH: OnceLock<Located> = OnceLock::new();
+    static BASH: OnceLock<Located> = OnceLock::new();
+    let found = match shell {
+        Shell::Pwsh => PWSH.get_or_init(|| located("pwsh", pwsh::locate())),
+        Shell::Bash => BASH.get_or_init(|| located("bash", bash::locate())),
+    };
+    found
+        .clone()
+        .map_err(|(shell, reason)| ShellError::Unavailable { shell, reason })
+}
+
+fn located(name: &'static str, probed: Result<PathBuf, ShellError>) -> Located {
+    probed.map_err(|e| match e {
+        ShellError::Unavailable { shell, reason } => (shell, reason),
+        other => (name, other.to_string()),
+    })
 }
 
 /// One running shell.
