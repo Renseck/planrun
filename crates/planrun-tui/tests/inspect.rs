@@ -45,7 +45,7 @@ fn the_assumed_policy_changes_a_script_s_tag() {
     for key in [Key::Char('a'), Key::Char('b'), Key::Enter] {
         core.key(key);
     }
-    assert_eq!(tag(&core), "auto");
+    assert_eq!(tag(&core), "", "auto shows no tag (D98)");
     let described = core.app().inspect().map(|i| i.assumed.describe());
     assert_eq!(described.as_deref(), Some("auto build"));
 }

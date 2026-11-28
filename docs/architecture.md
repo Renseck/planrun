@@ -512,10 +512,12 @@ Its parts:
   (`run::Run`) is filled from those records alone, the console from `output` and `status`.
 - **Views:** Plans (`plans`), the plan view in Inspect (`inspect`, from the dry run and the
   assumed policy) and in Run (`run`), the dock (`dock`, one layout per `QuestionKind`), History
-  (`history`), the resume preview (`preview`), the palette (`palette`) and help (`help`). The
+  (`history`), the resume preview (`preview`), the palette (`palette`) and help (`help`). `run`,
+  `inspect` and `dock` keep their state in the module and their drawing in a `draw` child. The
   shared pieces: `theme` (the colour tokens), `glyph` (the glyphs and their ASCII fallbacks),
-  `draw` (the pen, chips, bands), `chrome` (header, footer, the size gate), `tree` (the
-  navigator), `diff` (unified diffs as rows) and `grid` (the cell grid as text, for snapshots).
+  `draw` (the pen, chips, surfaces and their bands, the gut gaps, D98), `chrome` (header with the
+  view tabs, footer, the size gate), `tree` (the navigator), `diff` (unified diffs as rows) and
+  `grid` (the cell grid as text, for snapshots).
 
 ## 8. Error reporting
 

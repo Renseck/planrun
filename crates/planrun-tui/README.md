@@ -2,8 +2,8 @@
 
 The planrun TUI, `planrun tui [<plans-dir>]`: Plans, the plan view in Inspect and Run, the
 decision dock, History, the resume preview, the command palette and help. The design is
-`docs/tui-design.md`; its decisions are D84–D94 in `docs/decisions.md`; its parts are described
-in `docs/architecture.md` §7.1.
+`docs/tui-design.md`; its decisions are D84–D94 and D98 in `docs/decisions.md`; its parts are
+described in `docs/architecture.md` §7.1.
 
 ## How it is tested (D93)
 
@@ -29,24 +29,28 @@ the greeter fixture or any repository with plans the default globs find (or pass
    a question mark; look hardest at `⚑` (U+2691) and the spinner `◐◓◑◒` while a script runs.
    With `$env:PLANRUN_ASCII = '1'` every glyph is its ASCII fallback. A glyph that fails here is
    replaced by its fallback in the table (§5).
-3. **Colours** (§4). The header, footer and bands are bg1; the selected row bg2 with `▌` in
-   blue; green only on verified things, amber only where planrun waits for you.
-4. **Keys** (§7). F1–F4, `tab`/`shift+tab`, `j`/`k`/arrows, `enter`, `esc`, `R` and `shift+R`,
-   `a`, `c`, `/`, `ctrl+k`, `ctrl+p`. A held arrow repeats; a held letter does not. In VS Code's
+3. **Colours** (§4). The header, footer and the bands on bg0 are bg1; the selected row bg2 with
+   `▌` in blue; green only on verified things, amber only where planrun waits for you.
+4. **Surfaces** (D98). The navigator, the upper right and the console are three backgrounds you
+   can tell apart, each band a step lighter than its surface; the gut column and the gut row
+   between them read as gaps, darker than all three. The dock sits on the console's surface.
+5. **Keys** (§7). F1–F4 (the header's tab follows), `tab`/`shift+tab`, `j`/`k`/arrows (they skip
+   the blank row between tasks), `enter`, `esc`, `R` and `shift+R`, `a`, `c`, `/`, `ctrl+k`,
+   `ctrl+p`, and `t` in a run (the console's times appear and go). A held arrow repeats; a held letter does not. In VS Code's
    terminal `ctrl+k` and `ctrl+p` reach the TUI only with
    `terminal.integrated.sendKeybindingsToShell` set (D94).
-5. **A run.** `R` on a plan runs it; the navigator, CHANGES and the console follow the run; a
+6. **A run.** `R` on a plan runs it; the navigator, CHANGES and the console follow the run; a
    question opens the dock over the console. A typed question takes the whole word and enter,
    and refuses a word it does not take.
-6. **The `[o]` shell.** At a question that offers it, `o` leaves the screen and starts pwsh at
+7. **The `[o]` shell.** At a question that offers it, `o` leaves the screen and starts pwsh at
    the repository root; Ctrl-C in that shell reaches the shell (a running `ping -t` stops, the
    shell stays); `exit` comes back to the same question, the screen redrawn.
-7. **Ctrl-C** (D91). During a run, Ctrl-C opens the END PLANRUN confirm; `n` keeps running; `y`
+8. **Ctrl-C** (D91). During a run, Ctrl-C opens the END PLANRUN confirm; `n` keeps running; `y`
    restores the terminal and ends planrun mid-block, the session's processes gone (Task
    Manager); `planrun resume` (or History, F4) goes on from the journal.
-8. **Resize.** Shrinking the window below 100 × 30 shows "terminal too small"; a question that
+9. **Resize.** Shrinking the window below 100 × 30 shows "terminal too small"; a question that
    opens then is shown alone and can be answered; growing it back restores the layout.
-9. **A panic.** One on the render thread restores the terminal before Rust's report, and the
+10. **A panic.** One on the render thread restores the terminal before Rust's report, and the
    shell prompt is usable after it. One on another thread (a background job, the runner)
    leaves the screen as it is and prints nothing over it: the job shows as failed, the run as
    ended with the panic's message (D94).

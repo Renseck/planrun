@@ -25,7 +25,10 @@ pub const KEYS: [(&str, &str); 17] = [
     ("c", "check the plans again"),
     ("o", "open a shell, when a question offers it"),
     ("ctrl+c", "end planrun after a confirm in the dock (D91)"),
-    ("f · 1–5", "console: follow · filter"),
+    (
+        "f · 1–5 · t",
+        "console: follow · filter · times since the run started",
+    ),
     ("ctrl+k", "commands"),
     ("ctrl+p", "go to a file or an action of the plan"),
     ("q", "back; quits only from Plans with no run active"),

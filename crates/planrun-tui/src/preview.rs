@@ -262,7 +262,6 @@ impl ResumeView {
         pen.chip(
             "enter",
             "start resume: takes the lock and checks everything again; questions come in the dock",
-            Token::Bg0,
         );
         Pen::new(buf, x, y + 3, right, g).text("This preview explains what resume (D14, D77) will find; it holds no answers and decides nothing.", fg(Token::Fg3));
     }

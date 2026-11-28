@@ -1,5 +1,6 @@
 //! Painting on the cell grid: a pen that writes styled text left to right on one row, key chips,
-//! bands and hairlines. Every view draws through these, so the spacing rules live in one place.
+//! surfaces with their bands, the gaps between them, and section rules. Every view draws through
+//! these, so the spacing rules live in one place (D98: regions are surfaces, not hairlines).
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -87,10 +88,10 @@ impl<'b> Pen<'b> {
         self
     }
 
-    /// A key chip: ` key ` in bold on bg2, then `label` in fg2, on the band's background.
-    pub fn chip(&mut self, key: &str, label: &str, band: Token) -> &mut Self {
+    /// A key chip: ` key ` in bold on bg2, then `label` in fg2 on what is under it.
+    pub fn chip(&mut self, key: &str, label: &str) -> &mut Self {
         self.text(&format!(" {key} "), bold(Token::Fg).bg(Token::Bg2.color()));
-        self.text(&format!(" {label}"), on(Token::Fg2, band))
+        self.text(&format!(" {label}"), fg(Token::Fg2))
     }
 }
 
@@ -106,11 +107,63 @@ pub fn fill(buf: &mut Buffer, area: Rect, style: Style) {
     }
 }
 
-/// A vertical hairline at column `x` from `top` to `bottom` (exclusive).
-pub fn vrule(buf: &mut Buffer, x: u16, top: u16, bottom: u16, glyphs: Glyphs) {
-    for y in top..bottom {
-        buf.set_string(x, y, glyphs.get(Glyph::VRule), on(Token::Rule, Token::Bg0));
+/// A region's surface (D98): its background and its title band's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// bg0, its bands bg1: the inspector, Plans and History.
+    Base,
+    /// The navigator.
+    Side,
+    /// The console, the dry run and the dock.
+    Well,
+}
+
+impl Surface {
+    /// The surface's background.
+    pub fn bg(self) -> Token {
+        match self {
+            Surface::Base => Token::Bg0,
+            Surface::Side => Token::Side,
+            Surface::Well => Token::Well,
+        }
     }
+
+    /// Its title band's background.
+    pub fn band(self) -> Token {
+        match self {
+            Surface::Base => Token::Bg1,
+            Surface::Side => Token::SideBand,
+            Surface::Well => Token::WellBand,
+        }
+    }
+}
+
+/// A gap between regions: `area` filled with gut.
+pub fn gut(buf: &mut Buffer, area: Rect) {
+    fill(buf, area, on(Token::Fg, Token::Gut));
+}
+
+/// The plan view's regions in `area`: the navigator (`width` columns, its gap included), the
+/// upper and the lower right region, the gaps between them filled with gut.
+pub fn plan_regions(buf: &mut Buffer, area: Rect, width: u16) -> (Rect, Rect, Rect) {
+    let nav = Rect::new(area.x, area.y, width.saturating_sub(1), area.height);
+    gut(buf, Rect::new(nav.right(), area.y, 1, area.height));
+    let right = Rect::new(
+        area.x + width,
+        area.y,
+        area.width.saturating_sub(width),
+        area.height,
+    );
+    let upper_h = right.height * 55 / 100;
+    let upper = Rect::new(right.x, right.y, right.width, upper_h);
+    gut(buf, Rect::new(right.x, right.y + upper_h, right.width, 1));
+    let lower = Rect::new(
+        right.x,
+        right.y + upper_h + 1,
+        right.width,
+        right.height.saturating_sub(upper_h + 1),
+    );
+    (nav, upper, lower)
 }
 
 /// A horizontal hairline on row `y` from `left` to `right` (exclusive).
@@ -144,28 +197,42 @@ pub fn section(
     }
 }
 
-/// A panel's band: bg1, with `▎` and the title in act bold when the panel has focus, the title
-/// in fg2 bold otherwise, then `detail` in fg3.
+/// A panel: `area` filled with its surface, the band on its first row with `▎` and the title in
+/// act bold when the panel has focus, the title in fg2 bold otherwise, then `detail` in fg3. The
+/// row under the band stays blank; text drawn on the band later sets no background, so it
+/// takes the band's. Returns the column after `detail`.
 pub fn band(
     buf: &mut Buffer,
     area: Rect,
+    surface: Surface,
     focused: bool,
     title: &str,
     detail: &str,
     glyphs: Glyphs,
 ) -> u16 {
+    fill(buf, area, on(Token::Fg, surface.bg()));
     let row = Rect::new(area.x, area.y, area.width, 1);
-    fill(buf, row, on(Token::Fg, Token::Bg1));
+    fill(buf, row, on(Token::Fg, surface.band()));
     let mut pen = Pen::new(buf, area.x, area.y, area.right(), glyphs);
     if focused {
-        pen.glyph(Glyph::Focus, on(Token::Act, Token::Bg1)).gap(1);
-        pen.text(title, bold(Token::Act).bg(Token::Bg1.color()));
+        pen.glyph(Glyph::Focus, fg(Token::Act)).gap(1);
+        pen.text(title, bold(Token::Act));
     } else {
         pen.gap(2);
-        pen.text(title, bold(Token::Fg2).bg(Token::Bg1.color()));
+        pen.text(title, bold(Token::Fg2));
     }
-    pen.gap(2).text(detail, on(Token::Fg3, Token::Bg1));
+    pen.gap(2).text(detail, fg(Token::Fg3));
     pen.x
+}
+
+/// A panel's body below its band and the blank row, one padding column inside each side.
+pub fn body(area: Rect) -> Rect {
+    Rect::new(
+        area.x + 1,
+        area.y + 2,
+        area.width.saturating_sub(2),
+        area.height.saturating_sub(2),
+    )
 }
 
 /// The selected row's style: bg2 under the whole row, `▌` in act at its first cell.

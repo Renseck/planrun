@@ -1,6 +1,9 @@
-//! The navigator (docs/tui-design.md §6.B/C, decision D87): Task → Step → Action, 36 columns. A
-//! row is a status glyph, a kind glyph, a label and a tag; tasks fold. The mode decides each
-//! row's status and tag: Inspect from the dry run and the assumed policy, Run from the journal.
+//! The navigator (docs/tui-design.md §6.B/C, decisions D87, D98): Task → Step → Action, 36
+//! columns. A row is a status glyph, a kind glyph, a label and a tag; tasks fold, and a blank row
+//! (drawn only, never selected) separates them. Weight and colour carry the hierarchy: a task's
+//! id in meta and title in fg, both bold; a step in fg2; an action in fg3 unless it is selected
+//! or running. The mode decides each row's status and tag: Inspect from the dry run and the
+//! assumed policy, Run from the journal.
 
 use std::collections::BTreeSet;
 
@@ -10,13 +13,13 @@ use ratatui::style::Style;
 
 use planrun_model::{Action, ActionKind, Plan};
 
-use crate::draw::{Pen, band, select_row};
+use crate::draw::{Pen, Surface, band, select_row};
 use crate::glyph::{Glyph, Glyphs};
 use crate::keys::Key;
 use crate::text;
 use crate::theme::{Token, bold, fg};
 
-/// The navigator's width, its hairline included.
+/// The navigator's width, the gut column after it included (D98).
 pub const WIDTH: u16 = 37;
 
 /// Where a row points.
@@ -46,7 +49,7 @@ pub struct Mark {
     pub glyph: Glyph,
     /// Its colour.
     pub color: Token,
-    /// The tag on the right (`auto`, `0.1s`, a hash).
+    /// The tag on the right (`ask`, `1.2s`, a hash), empty when it would add nothing (D98).
     pub tag: String,
     /// Its colour.
     pub tag_color: Token,
@@ -112,6 +115,19 @@ impl Tree {
         }
     }
 
+    /// What the navigator draws, top to bottom: the rows, with a blank line (`None`) before every
+    /// task but the first.
+    pub fn lines(&self, plan: &Plan) -> Vec<Option<Node>> {
+        let mut lines = Vec::new();
+        for node in self.rows(plan) {
+            if matches!(node, Node::Task(t) if t > 0) {
+                lines.push(None);
+            }
+            lines.push(Some(node));
+        }
+        lines
+    }
+
     /// Selects `node`, unfolding its task.
     pub fn select(&mut self, node: Node) {
         self.folded.remove(&node.task());
@@ -170,31 +186,26 @@ impl Tree {
         mark: &dyn Fn(Node) -> Mark,
         g: Glyphs,
     ) {
-        let inner = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
-        crate::draw::vrule(
-            buf,
-            area.right().saturating_sub(1),
-            area.y,
-            area.bottom(),
-            g,
-        );
-        band(buf, inner, focused, "PLAN", title, g);
-        let rows = self.rows(plan);
+        band(buf, area, Surface::Side, focused, "PLAN", title, g);
+        let lines = self.lines(plan);
         let current = self.current(plan);
-        let height = usize::from(area.height.saturating_sub(1));
+        let height = usize::from(area.height.saturating_sub(2));
         let at = current
-            .and_then(|c| rows.iter().position(|r| *r == c))
+            .and_then(|c| lines.iter().position(|l| *l == Some(c)))
             .unwrap_or(0);
         let top = (at + 1).saturating_sub(height);
-        for (i, node) in rows.iter().enumerate().skip(top).take(height) {
-            let y = area.y + 1 + u16::try_from(i - top).unwrap_or(0);
+        for (i, line) in lines.iter().enumerate().skip(top).take(height) {
+            let Some(node) = line else {
+                continue;
+            };
+            let y = area.y + 2 + u16::try_from(i - top).unwrap_or(0);
             let selected = Some(*node) == current;
             if selected {
-                select_row(buf, inner, y, g);
+                select_row(buf, area, y, g);
             }
             draw_row(
                 buf,
-                inner,
+                area,
                 y,
                 plan,
                 *node,
@@ -219,7 +230,7 @@ fn draw_row(
     selected: bool,
     g: Glyphs,
 ) {
-    let bg = if selected { Token::Bg2 } else { Token::Bg0 };
+    let bg = if selected { Token::Bg2 } else { Token::Side };
     let on = |t: Token| -> Style { fg(t).bg(bg.color()) };
     let tag_w = u16::try_from(text::width(&mark.tag)).unwrap_or(0);
     let label_end = area.right().saturating_sub(tag_w + 2);
@@ -231,11 +242,9 @@ fn draw_row(
             let task = &plan.tasks[t];
             let fold = if folded { Glyph::Closed } else { Glyph::Open };
             pen.glyph(fold, bold(Token::Fg3).bg(bg.color())).gap(1);
-            let style = bold(Token::Fg).bg(bg.color());
-            pen.text(
-                &format!("{} {}", task.id.raw, plan.text(&task.title)),
-                style,
-            );
+            pen.text(&task.id.raw, bold(Token::Meta).bg(bg.color()))
+                .gap(1);
+            pen.text(plan.text(&task.title), bold(Token::Fg).bg(bg.color()));
         }
         Node::Step(t, s) => {
             let step = &plan.tasks[t].steps[s];
@@ -244,19 +253,43 @@ fn draw_row(
                 .number
                 .map_or_else(|| g.get(Glyph::Dot).to_owned(), |n| n.to_string());
             let title = step.title.as_ref().map_or("", |t| plan.text(t));
-            pen.text(&number, bold(Token::Fg3).bg(bg.color())).gap(1);
+            pen.text(&number, on(Token::Fg2)).gap(1);
             pen.text(title, on(Token::Fg2));
         }
         Node::Action(t, s, a) => {
             let action = &plan.tasks[t].steps[s].actions[a];
+            let lit = selected || mark.glyph == Glyph::Running;
+            let color = if lit { Token::Fg } else { Token::Fg3 };
+            let style = if selected {
+                bold(color).bg(bg.color())
+            } else {
+                on(color)
+            };
+            let kind = match action.kind {
+                ActionKind::Manual { .. } => bold(Token::Warn).bg(bg.color()),
+                _ => style,
+            };
             pen.gap(4);
-            pen.glyph(kind_glyph(action), bold(kind_color(action)).bg(bg.color()))
-                .gap(1);
-            pen.text(&label(plan, action), on(Token::Fg2));
+            pen.glyph(kind_glyph(action), kind).gap(1);
+            pen.text(&label(plan, action), style);
         }
     }
     let mut pen = Pen::new(buf, label_end, y, area.right().saturating_sub(1), g);
     pen.right(&mark.tag, on(mark.tag_color));
+}
+
+/// A task's tag when it has Manual actions: `⚑ n` (D98); empty otherwise.
+pub fn manual_tag(task: &planrun_model::Task, g: Glyphs) -> String {
+    let n = task
+        .steps
+        .iter()
+        .flat_map(|s| s.actions.iter())
+        .filter(|a| matches!(a.kind, ActionKind::Manual { .. }))
+        .count();
+    if n == 0 {
+        return String::new();
+    }
+    format!("{} {n}", g.get(Glyph::Manual))
 }
 
 /// The kind glyph of an action.
@@ -304,4 +337,36 @@ pub fn first_line(s: &str) -> String {
         .find(|l| !l.is_empty())
         .unwrap_or("")
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use planrun_parse::{Registry, parse_plan};
+
+    use super::*;
+
+    const PLAN: &str = include_str!("../../../tests/corpus/synthetic/assay-style.md");
+
+    fn plan() -> Plan {
+        let registry = Registry::with_builtins().unwrap_or_else(|e| panic!("{e}"));
+        parse_plan(&registry, "assay-style.md", PLAN.as_bytes(), None)
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .plan
+    }
+
+    #[test]
+    fn a_blank_line_separates_tasks_and_the_keys_never_land_on_it() {
+        let plan = plan();
+        let mut tree = Tree::default();
+        let lines = tree.lines(&plan);
+        assert_eq!(lines[0], Some(Node::Task(0)));
+        let blank = lines.iter().position(Option::is_none);
+        let second = lines.iter().position(|l| *l == Some(Node::Task(1)));
+        assert_eq!(blank.map(|b| b + 1), second);
+        assert_eq!(lines.iter().filter(|l| l.is_none()).count(), 1);
+        let last_of_first = tree.rows(&plan)[second.unwrap_or(0) - 2];
+        tree.selected = Some(last_of_first);
+        assert!(tree.key(Key::Down, &plan));
+        assert_eq!(tree.selected, Some(Node::Task(1)));
+    }
 }

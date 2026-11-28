@@ -156,3 +156,19 @@ files they match, with one `git ls-files`. Plans can be named on the command lin
 `planrun list` lists them, and `planrun tui` without a directory shows them. Design:
 `docs/superpowers/specs/2026-11-28-discovery-design.md`; plan:
 `docs/plans/2026-11-28-p7-discovery.md`.
+
+## P8 — Polish: less wall-of-text
+
+The design canvas's proposal P-B (D98): regions as surfaces with gut gaps instead of hairlines,
+the navigator's hierarchy and fewer tags, the console grouped by task with glyphs and `t` for
+its times, the dry run grouped by what needs you, view tabs in the header and one footer row.
+First the split of `run`, `inspect` and `dock` into state and drawing, with no visible change.
+Design: `docs/superpowers/specs/2026-11-28-p8-less-wall-of-text-design.md`; plan:
+`docs/plans/2026-11-28-p8-less-wall-of-text.md`.
+
+## P9 — Polish: colour modes and layout
+
+The rest of docs/tui-design.md §11, after P8: the 256-colour fallback with `NO_COLOR` and the
+`COLORTERM`/`WT_SESSION` detection first (D89, D94; it touches every style, and the tokens' 256
+indices are pinned already), then the compact layout below 100 × 30, adjustable proportions
+(`<`/`>`, `+`/`-`) and local time in History (a time-zone crate needs a D9 line).

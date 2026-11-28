@@ -12,7 +12,7 @@ use ratatui::style::Style;
 use planrun_exec::journal::{self, End, Line, Record};
 use planrun_exec::runner::resume::analyse;
 
-use crate::draw::{Pen, band, section, select_row};
+use crate::draw::{Pen, Surface, band, section, select_row};
 use crate::glyph::{Glyph, Glyphs};
 use crate::keys::Key;
 use crate::plans::{MONTHS, civil, clock_utc};
@@ -247,8 +247,16 @@ impl History {
         let split = area.x + 58;
         let list = Rect::new(area.x, area.y, split - area.x, area.height);
         let detail = Rect::new(split + 1, area.y, area.right() - split - 1, area.height);
-        crate::draw::vrule(buf, split, area.y, area.bottom(), g);
-        band(buf, list, true, "RUNS", "newest first, dates in UTC", g);
+        crate::draw::gut(buf, Rect::new(split, area.y, 1, area.height));
+        band(
+            buf,
+            list,
+            Surface::Base,
+            true,
+            "RUNS",
+            "newest first, dates in UTC",
+            g,
+        );
         let runs = match &self.runs {
             None => {
                 Pen::new(buf, list.x + 2, list.y + 2, list.right(), g).text(
@@ -354,8 +362,7 @@ fn draw_run(
 }
 
 fn draw_detail(buf: &mut Buffer, area: Rect, run: &RunEntry, live: Option<Option<u32>>, g: Glyphs) {
-    let band_area = Rect::new(area.x, area.y, area.width, 1);
-    band(buf, band_area, false, "RUN", &run.name(), g);
+    band(buf, area, Surface::Base, false, "RUN", &run.name(), g);
     let x = area.x + 1;
     let right = area.right().saturating_sub(1);
     let mut y = area.y + 2;

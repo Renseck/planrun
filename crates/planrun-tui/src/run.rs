@@ -1,7 +1,9 @@
 //! The plan view in Run mode (docs/tui-design.md §6.C, decisions D84, D90): the same layout as
 //! Inspect, filled from the live runner. The navigator's states, durations, outcome tags and
 //! change-state chips come from the journal's records; the console from `Ui::output` and
-//! `Ui::status`, shown as prose and never parsed. A question opens the dock over the console.
+//! `Ui::status`, shown as prose and never parsed. The console groups by task, shows each event
+//! as a glyph and its text, and hides the times until `t` (D98). A question opens the dock over
+//! the console.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -29,6 +31,8 @@ use crate::text;
 use crate::theme::{Token, bold, fg, on};
 use crate::tree::{self, Mark, Node, Tree};
 
+mod draw;
+
 /// A console line's label (§6.B/C).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Label {
@@ -53,31 +57,6 @@ pub enum Label {
 }
 
 impl Label {
-    fn word(self) -> &'static str {
-        match self {
-            Label::Task => "TASK",
-            Label::Pre => "PRE",
-            Label::File => "FILE",
-            Label::Run => "RUN",
-            Label::Out => "out",
-            Label::Err => "err",
-            Label::Verify => "VERIFY",
-            Label::Commit => "COMMIT",
-            Label::Event => "EVENT",
-        }
-    }
-
-    fn style(self) -> Style {
-        match self {
-            Label::Task => bold(Token::Fg),
-            Label::Run => bold(Token::Act),
-            Label::Out => fg(Token::Fg3),
-            Label::Err => fg(Token::Warn),
-            Label::Verify | Label::Commit => bold(Token::Fg2),
-            Label::Pre | Label::File | Label::Event => fg(Token::Fg2),
-        }
-    }
-
     /// Whether filter `n` (1 all, 2 events, 3 output, 4 verify, 5 warnings) shows it.
     fn shown(self, filter: u8, warning: bool) -> bool {
         match filter {
@@ -95,12 +74,18 @@ impl Label {
 pub struct Line {
     /// Milliseconds since the run started.
     pub at: u64,
-    /// Its label.
+    /// Its label: what the filters select.
     pub label: Label,
+    /// The glyph an event shows, and its colour (D98); unused for a task, a command and output.
+    pub glyph: (Glyph, Token),
+    /// An identifier shown in meta before the text (a commit's hash), or empty.
+    pub id: String,
     /// Its text.
     pub text: String,
     /// A warning (a mismatch, a failure).
     pub warning: bool,
+    /// The task a separator stands for.
+    pub task: Option<usize>,
 }
 
 /// How far the run is.
@@ -158,6 +143,8 @@ pub struct Run {
     pub filter: u8,
     /// Following the console's end.
     pub follow: bool,
+    /// The console shows each line's time (`t`, D98); for the session only.
+    pub times: bool,
     /// The console's first line when not following.
     pub scroll: usize,
     /// The navigator.
@@ -178,6 +165,8 @@ pub struct Run {
     pub ending: bool,
     /// The spinner's frame.
     pub frame: u8,
+    /// The clock at the last tick, for the running action's elapsed time.
+    pub now: u64,
 }
 
 /// What the upper right panel shows while a run is on.
@@ -223,6 +212,7 @@ impl Run {
             console: Vec::new(),
             filter: 1,
             follow: true,
+            times: false,
             scroll: 0,
             tree: Tree::default(),
             dock: None,
@@ -233,6 +223,7 @@ impl Run {
             inspector: Inspector::Changes,
             ending: false,
             frame: 0,
+            now,
         }
     }
 
@@ -255,11 +246,31 @@ impl Run {
     }
 
     fn log(&mut self, now: u64, label: Label, text: String, warning: bool) {
+        let glyph = if warning {
+            (Glyph::Warning, Token::Warn)
+        } else {
+            (Glyph::Dot, Token::Fg3)
+        };
+        self.event(now, label, glyph, String::new(), text, warning);
+    }
+
+    fn event(
+        &mut self,
+        now: u64,
+        label: Label,
+        glyph: (Glyph, Token),
+        id: String,
+        text: String,
+        warning: bool,
+    ) {
         self.console.push(Line {
             at: now.saturating_sub(self.started),
             label,
+            glyph,
+            id,
             text,
             warning,
+            task: None,
         });
     }
 
@@ -278,7 +289,12 @@ impl Run {
             ),
             Err(e) => (e.clone(), true),
         };
-        self.log(now, Label::Event, text, warning);
+        let glyph = if warning {
+            (Glyph::Failed, Token::Err)
+        } else {
+            (Glyph::Done, Token::Ok)
+        };
+        self.event(now, Label::Event, glyph, String::new(), text, warning);
         self.phase = Phase::Ended(result);
         self.dock = None;
     }
@@ -336,16 +352,28 @@ impl Run {
                 self.tasks_started.insert(t);
                 self.current = Some(t);
                 let title = self.plan().text(&self.plan().tasks[t].title).to_owned();
-                self.log(now, Label::Task, format!("{task} {title}"), false);
+                self.event(
+                    now,
+                    Label::Task,
+                    (Glyph::Dot, Token::Fg3),
+                    task.clone(),
+                    title,
+                    false,
+                );
+                if let Some(line) = self.console.last_mut() {
+                    line.task = Some(t);
+                }
                 self.file = 0;
                 self.on_disk.clear();
                 self.changes = self.files(t);
                 return self.refresh();
             }
             Record::StepPrepared { at, .. } => {
-                self.log(
+                self.event(
                     now,
                     Label::File,
+                    (Glyph::Patch, Token::Fg2),
+                    String::new(),
                     format!("step {} prepared", at.step),
                     false,
                 );
@@ -356,24 +384,28 @@ impl Run {
                 if let Some(p) = self.place(at) {
                     self.written.insert(p);
                 }
-                let what = if matches!(record, Record::StepWritten { .. }) {
-                    "written"
+                let (what, glyph) = if matches!(record, Record::StepWritten { .. }) {
+                    ("written", (Glyph::Patch, Token::Fg2))
                 } else {
-                    "found done"
+                    ("found done", (Glyph::Done, Token::Ok))
                 };
                 let paths = self.group_paths(at);
-                self.log(
+                self.event(
                     now,
                     Label::File,
+                    glyph,
+                    String::new(),
                     format!("step {what} {} {paths}", Glyphs::unicode().get(Glyph::Dot)),
                     false,
                 );
                 return self.refresh();
             }
             Record::StepFailed { error, .. } => {
-                self.log(
+                self.event(
                     now,
                     Label::File,
+                    (Glyph::Failed, Token::Err),
+                    String::new(),
                     format!("step failed, rolled back: {error}"),
                     true,
                 );
@@ -421,22 +453,26 @@ impl Run {
                         .as_deref()
                         .map_or("", |c| &c[..c.len().min(7)])
                         .to_owned();
-                    self.log(
+                    let glyph = if warning {
+                        verdict(*outcome)
+                    } else {
+                        (Glyph::Commit, Token::Ok)
+                    };
+                    self.event(
                         now,
                         Label::Commit,
-                        format!("{hash} {}", outcome_word(*outcome)),
+                        glyph,
+                        hash,
+                        outcome_word(*outcome).to_owned(),
                         warning,
                     );
                 } else {
-                    let glyph = if warning { Glyph::Failed } else { Glyph::Done };
-                    self.log(
+                    self.event(
                         now,
                         Label::Verify,
-                        format!(
-                            "{} {} {status}",
-                            Glyphs::unicode().get(glyph),
-                            outcome_word(*outcome)
-                        ),
+                        verdict(*outcome),
+                        String::new(),
+                        format!("{} {status}", outcome_word(*outcome)),
                         warning,
                     );
                 }
@@ -610,21 +646,10 @@ impl Run {
                 if self.current == Some(t) {
                     return Mark::plain(Glyph::Failed, Token::Err);
                 }
-                let manual = self.plan().tasks[t]
-                    .steps
-                    .iter()
-                    .flat_map(|s| s.actions.iter())
-                    .filter(|a| matches!(a.kind, ActionKind::Manual { .. }))
-                    .count();
-                let tag = if manual > 0 {
-                    format!("{} {manual}", Glyphs::unicode().get(Glyph::Manual))
-                } else {
-                    String::new()
-                };
                 Mark {
                     glyph: Glyph::Pending,
                     color: Token::Fg3,
-                    tag,
+                    tag: tree::manual_tag(&self.plan().tasks[t], Glyphs::unicode()),
                     tag_color: Token::Warn,
                 }
             }
@@ -691,21 +716,16 @@ impl Run {
         let file = planrun_exec::handler::file_path(&action.kind).is_some()
             && !matches!(action.kind, ActionKind::Generated { .. });
         if file && self.applied(t, s, a) {
-            return Mark {
-                glyph: Glyph::Done,
-                color: Token::Ok,
-                tag: "applied".into(),
-                tag_color: Token::Fg3,
-            };
+            return Mark::plain(Glyph::Done, Token::Ok);
         }
         match self.acts.get(&(t, s, a)) {
-            Some(Act::Running(_)) => Mark {
+            Some(Act::Running(since)) => Mark {
                 glyph: Glyph::Running,
                 color: Token::Act,
-                tag: "running".into(),
+                tag: text::duration(self.now.saturating_sub(*since)),
                 tag_color: Token::Act,
             },
-            Some(Act::Ended { outcome, took }) => {
+            Some(Act::Ended { outcome, .. }) => {
                 let (glyph, color) = match outcome {
                     Outcome::Passed
                     | Outcome::Confirmed
@@ -719,7 +739,7 @@ impl Run {
                     }
                 };
                 let tag = match outcome {
-                    Outcome::Passed | Outcome::Confirmed => text::duration(*took),
+                    Outcome::Passed | Outcome::Confirmed => String::new(),
                     other => outcome_word(*other).to_owned(),
                 };
                 Mark {
@@ -736,7 +756,12 @@ impl Run {
                     &plan.source,
                     &planrun_exec::policy::DefaultClassifier,
                 );
-                let (tag, tag_color) = tag(action, decision);
+                let (tag, tag_color) =
+                    if matches!(action.kind, ActionKind::Commit(_)) && self.gate_shut(t) {
+                        ("gate shut".to_owned(), Token::Warn)
+                    } else {
+                        tag(action, decision)
+                    };
                 Mark {
                     glyph: Glyph::Pending,
                     color: Token::Fg3,
@@ -745,6 +770,26 @@ impl Run {
                 }
             }
         }
+    }
+
+    /// Whether the journal shows task `t` holding an outcome that closes its commit gate (D75):
+    /// a failed, unconfirmed, skipped-by-you or accepted action, or a missing `Generated` path,
+    /// as each action's last outcome. A Gate that ran in an ended session also closes it; the
+    /// journal does not show that here, and the runner's question still asks.
+    fn gate_shut(&self, t: usize) -> bool {
+        self.acts.range((t, 0, 0)..(t + 1, 0, 0)).any(|(_, act)| {
+            matches!(
+                act,
+                Act::Ended {
+                    outcome: Outcome::Failed
+                        | Outcome::Refused
+                        | Outcome::SkippedUser
+                        | Outcome::Accepted
+                        | Outcome::Missing,
+                    ..
+                }
+            )
+        })
     }
 
     /// Handles `key` outside the dock; false when it is not the run view's.
@@ -756,6 +801,7 @@ impl Run {
                 self.follow = true;
             }
             Key::Char(c @ '1'..='5') => self.filter = c as u8 - b'0',
+            Key::Char('t') => self.times = !self.times,
             _ => return self.panel_key(key),
         }
         true
@@ -898,339 +944,44 @@ impl Run {
         vec![
             ("f".into(), "follow".into()),
             ("1–5".into(), "filter".into()),
+            ("t".into(), "times".into()),
             ("tab".into(), "next panel".into()),
             ("ctrl+c".into(), "interrupt…".into()),
         ]
     }
+}
 
-    /// Draws the run view in `area`.
-    pub fn draw(&self, buf: &mut Buffer, area: Rect, g: Glyphs) {
-        let plan = self.plan();
-        let nav = Rect::new(area.x, area.y, tree::WIDTH, area.height);
-        let n = plan.tasks.len();
-        let at = self.current.map_or(0, |t| t + 1);
-        let title = format!("task {at} of {n}");
-        self.tree.draw(
-            buf,
-            nav,
-            plan,
-            &title,
-            self.focus == 0,
-            &|node| self.mark(node),
-            g,
-        );
-        let right = Rect::new(
-            area.x + tree::WIDTH,
-            area.y,
-            area.width - tree::WIDTH,
-            area.height,
-        );
-        let upper_h = right.height * 55 / 100;
-        let upper = Rect::new(right.x, right.y, right.width, upper_h);
-        let lower = Rect::new(
-            right.x,
-            right.y + upper_h,
-            right.width,
-            right.height - upper_h,
-        );
-        match &self.inspector {
-            Inspector::Changes => self.draw_changes(buf, upper, g),
-            Inspector::Action(p) => self.draw_viewed(buf, upper, *p, g),
-            Inspector::Tree(files, untracked) => {
-                self.draw_tree_diff(buf, upper, files, untracked, g)
-            }
-        }
-        match &self.dock {
-            _ if self.ending => draw_end(buf, lower, g),
-            Some(dock) => dock.draw(buf, lower, plan, self.focus == 2, g),
-            None => self.draw_console(buf, lower, g),
-        }
-    }
-
-    /// `[v]`: the action in full, its planned diff or its block; the dock stays open (D90).
-    fn draw_viewed(&self, buf: &mut Buffer, area: Rect, p: (usize, usize, usize), g: Glyphs) {
-        let plan = self.plan();
-        let Some(action) = self.action(p) else {
-            return;
-        };
-        let line = plan.source.line_col(action.span.start).line;
-        band(
-            buf,
-            area,
-            self.focus == 1,
-            "ACTION",
-            &format!("line {line} of the plan"),
-            g,
-        );
-        let mut pen = Pen::new(buf, area.x + 2, area.y + 1, area.right(), g);
-        pen.glyph(tree::kind_glyph(action), bold(tree::kind_color(action)))
-            .gap(1);
-        pen.text(&tree::label(plan, action), bold(Token::Fg));
-        let rest = Rect::new(
-            area.x + 1,
-            area.y + 2,
-            area.width - 1,
-            area.height.saturating_sub(2),
-        );
-        if let Some(diff) = diff::planned(plan, &action.kind) {
-            diff::header(buf, rest, &diff, ("PLANNED", Token::Fg2), "", g);
-            let rows = Rect::new(
-                rest.x,
-                rest.y + 1,
-                rest.width,
-                rest.height.saturating_sub(1),
-            );
-            diff::draw_rows(buf, rows, &diff.rows, 0, g);
-            return;
-        }
-        let body = match &action.kind {
-            ActionKind::RunScript(s) | ActionKind::Commit(s) => plan.text(&s.body),
-            ActionKind::Manual { text, .. } | ActionKind::Note { text } => plan.text(text),
-            _ => "",
-        };
-        for (i, l) in body.lines().take(usize::from(rest.height)).enumerate() {
-            let mut pen = Pen::new(
-                buf,
-                rest.x + 1,
-                rest.y + u16::try_from(i).unwrap_or(0),
-                rest.right(),
-                g,
-            );
-            pen.text(&text::right(&(i + 1).to_string(), 4), fg(Token::Fg3))
-                .gap(2)
-                .text(l, fg(Token::Fg));
-        }
-    }
-
-    /// `[d]`: the working tree against HEAD, and the untracked files.
-    fn draw_tree_diff(
-        &self,
-        buf: &mut Buffer,
-        area: Rect,
-        files: &[FileDiff],
-        untracked: &[String],
-        g: Glyphs,
-    ) {
-        band(
-            buf,
-            area,
-            self.focus == 1,
-            "DIFF",
-            "git diff HEAD, and the untracked files",
-            g,
-        );
-        let mut y = area.y + 1;
-        for file in files {
-            if y + 1 >= area.bottom() {
-                return;
-            }
-            let header = Rect::new(area.x + 1, y, area.width - 1, 1);
-            diff::header(buf, header, file, ("WORKING TREE", Token::Act), "", g);
-            let n = u16::try_from(file.rows.len())
-                .unwrap_or(u16::MAX)
-                .min(area.bottom() - y - 1);
-            diff::draw_rows(
-                buf,
-                Rect::new(area.x + 1, y + 1, area.width - 1, n),
-                &file.rows,
-                0,
-                g,
-            );
-            y += n + 1;
-        }
-        for path in untracked {
-            if y >= area.bottom() {
-                return;
-            }
-            Pen::new(buf, area.x + 2, y, area.right(), g)
-                .text("?? ", fg(Token::Warn))
-                .text(path, fg(Token::Fg));
-            y += 1;
-        }
-        if files.is_empty() && untracked.is_empty() {
-            Pen::new(buf, area.x + 2, y, area.right(), g)
-                .text("no changes against HEAD", fg(Token::Fg2));
-        }
-    }
-
-    fn draw_changes(&self, buf: &mut Buffer, area: Rect, g: Glyphs) {
-        let task = self
-            .current
-            .map(|t| self.plan().tasks[t].id.raw.to_string());
-        let n = self.changes.len();
-        let detail = match &task {
-            Some(id) => format!(
-                "task {id} {} {n} file{}",
-                g.get(Glyph::Dot),
-                if n == 1 { "" } else { "s" }
-            ),
-            None => String::new(),
-        };
-        band(buf, area, self.focus == 1, "CHANGES", &detail, g);
-        if n == 0 {
-            return;
-        }
-        let shown: Vec<FileDiff> = self
-            .changes
-            .iter()
-            .map(|planned| {
-                self.on_disk
-                    .iter()
-                    .find(|d| d.path == planned.path)
-                    .cloned()
-                    .unwrap_or_else(|| planned.clone())
-            })
-            .collect();
-        let mut pen = Pen::new(buf, area.x + 2, area.y + 1, area.right(), g);
-        for (i, f) in shown.iter().enumerate() {
-            let (add, del) = f.counts();
-            let style = if i == self.file {
-                bold(Token::Fg)
-            } else {
-                fg(Token::Fg2)
-            };
-            pen.text(&f.path, style).gap(1);
-            if add > 0 {
-                pen.text(&format!("+{add}"), fg(Token::Fg2)).gap(1);
-            }
-            if del > 0 {
-                pen.text(&format!("{}{del}", g.get(Glyph::Delete)), fg(Token::Fg2))
-                    .gap(1);
-            }
-            pen.gap(2);
-        }
-        hrule(buf, area.x + 1, area.right(), area.y + 2, g);
-        let file = &shown[self.file.min(n - 1)];
-        let header = Rect::new(
-            area.x + 1,
-            area.y + 3,
-            area.width - 1,
-            area.height.saturating_sub(3),
-        );
-        let chip = self.chip(&file.path);
-        let detail = match chip.0 {
-            "APPLIED" => "on disk, not committed",
-            "COMMITTED" => "in HEAD",
-            _ => "not written yet",
-        };
-        diff::header(buf, header, file, chip, detail, g);
-        let rows = Rect::new(
-            header.x,
-            header.y + 1,
-            header.width,
-            header.height.saturating_sub(1),
-        );
-        diff::draw_rows(buf, rows, &file.rows, 0, g);
-    }
-
-    fn draw_console(&self, buf: &mut Buffer, area: Rect, g: Glyphs) {
-        band(buf, area, self.focus == 2, "CONSOLE", "", g);
-        let mut pen = Pen::new(buf, area.x + 13, area.y, area.right(), g);
-        for (i, name) in ["all", "events", "output", "verify", "warnings"]
-            .iter()
-            .enumerate()
-        {
-            let on_ = usize::from(self.filter) == i + 1;
-            let style = if on_ {
-                bold(Token::Act).bg(Token::Bg1.color())
-            } else {
-                on(Token::Fg3, Token::Bg1)
-            };
-            pen.text(name, style).gap(3);
-        }
-        let follow = if self.follow {
-            format!("{} following", g.get(Glyph::Follow))
-        } else {
-            "f follows".to_owned()
-        };
-        Pen::new(buf, area.x, area.y, area.right().saturating_sub(1), g)
-            .right(&follow, on(Token::Fg3, Token::Bg1));
-        let lines = self.shown();
-        let live = self.active() && self.dock.is_none();
-        let height = usize::from(area.height.saturating_sub(1 + u16::from(live)));
-        let end = if self.follow {
-            lines.len()
-        } else {
-            (self.scroll + 1).min(lines.len())
-        };
-        let start = end.saturating_sub(height);
-        for (i, line) in lines[start..end].iter().enumerate() {
-            let y = area.y + 1 + u16::try_from(i).unwrap_or(0);
-            let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
-            pen.text(&clock(line.at), fg(Token::Fg3));
-            if line.label == Label::Err {
-                pen.glyph(Glyph::Select, fg(Token::Warn));
-            } else {
-                pen.gap(1);
-            }
-            pen.cell(line.label.word(), 8, line.label.style());
-            let color = if line.warning {
-                Token::Warn
-            } else if line.label == Label::Run {
-                Token::Act
-            } else {
-                Token::Fg
-            };
-            pen.text(&line.text, fg(color));
-        }
-        if live {
-            let y = area.y + 1 + u16::try_from(end - start).unwrap_or(0);
-            let running = self
-                .acts
-                .values()
-                .filter_map(|a| match a {
-                    Act::Running(s) => Some(*s),
-                    _ => None,
-                })
-                .max();
-            let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
-            pen.glyph(Glyph::Spin(self.frame), bold(Token::Act)).gap(1);
-            let what = match running {
-                Some(_) => "running".to_owned(),
-                None => "working".to_owned(),
-            };
-            pen.text(
-                &format!("{what} {} {}", g.get(Glyph::Dot), self.assumed.describe()),
-                fg(Token::Fg2),
-            );
-        }
+/// The glyph of a script's or a commit's verdict in the console (D98).
+fn verdict(outcome: Outcome) -> (Glyph, Token) {
+    match outcome {
+        Outcome::Passed
+        | Outcome::Confirmed
+        | Outcome::Acknowledged
+        | Outcome::Present
+        | Outcome::Kept => (Glyph::Done, Token::Ok),
+        Outcome::Accepted => (Glyph::Warning, Token::Warn),
+        Outcome::SkippedPolicy | Outcome::SkippedUser => (Glyph::Skipped, Token::Fg3),
+        Outcome::Failed | Outcome::Refused | Outcome::Missing => (Glyph::Failed, Token::Err),
     }
 }
 
-/// The Ctrl-C confirm (D91): planrun ends as an interrupt ends it; resume goes on.
-fn draw_end(buf: &mut Buffer, area: Rect, g: Glyphs) {
-    crate::draw::fill(
-        buf,
-        Rect::new(area.x, area.y, area.width, 1),
-        on(Token::Fg, Token::Bg1),
-    );
-    let mut pen = Pen::new(buf, area.x, area.y, area.right(), g);
-    pen.glyph(Glyph::Band, on(Token::Warn, Token::Bg1)).gap(1);
-    pen.glyph(Glyph::Waiting, bold(Token::Warn).bg(Token::Bg1.color()))
-        .gap(1);
-    pen.text("END PLANRUN", bold(Token::Warn).bg(Token::Bg1.color()))
-        .gap(2);
-    pen.text("ctrl+c", on(Token::Fg2, Token::Bg1));
-    let lines = [
-        "planrun ends now, as an interrupt ends it: every session's process tree is killed,",
-        "the running block stops mid-way, and no run-end is written.",
-        "`planrun resume` (or History, F4) goes on from the journal.",
-    ];
-    for (i, l) in lines.iter().enumerate() {
-        Pen::new(
-            buf,
-            area.x + 2,
-            area.y + 2 + u16::try_from(i).unwrap_or(0),
-            area.right(),
-            g,
-        )
-        .text(l, fg(Token::Fg2));
+/// How a task's separator ends: `✓` and its hash once it ended, `✕ stopped` when the run
+/// stopped inside it, nothing while it runs.
+pub fn task_end(run: &Run, t: usize) -> Vec<(String, Token)> {
+    let g = Glyphs::unicode();
+    if let Some(head) = run.tasks_done.get(&t) {
+        let hash = head
+            .as_deref()
+            .map_or(String::new(), |c| c[..c.len().min(7)].to_owned());
+        return vec![
+            (g.get(Glyph::Done).to_owned(), Token::Ok),
+            (hash, Token::Meta),
+        ];
     }
-    let y = area.bottom().saturating_sub(3);
-    let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
-    pen.chip("y", "end planrun now", Token::Bg0)
-        .gap(3)
-        .chip("n", "keep running", Token::Bg0);
+    if run.current == Some(t) && matches!(run.phase, Phase::Ended(_)) {
+        return vec![(format!("{} stopped", g.get(Glyph::Failed)), Token::Err)];
+    }
+    Vec::new()
 }
 
 fn outcome_word(outcome: Outcome) -> &'static str {
@@ -1254,3 +1005,7 @@ pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
     format!("{:02}:{:02}", s / 60, s % 60)
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;

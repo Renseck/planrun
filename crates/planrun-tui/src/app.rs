@@ -205,6 +205,7 @@ impl App {
         self.frame = u8::try_from((now / 250) % 4).unwrap_or(0);
         if let Some(run) = self.run.as_mut() {
             run.frame = self.frame;
+            run.now = now;
         }
         if now < self.next_poll {
             return Vec::new();
@@ -604,6 +605,12 @@ impl App {
                     Cmd::Key(Key::Char(key)),
                 ));
             }
+            out.push(command(
+                "VIEW",
+                "Console: show or hide the times".to_owned(),
+                "t",
+                Cmd::Key(Key::Char('t')),
+            ));
         }
         out.push(command(
             "VIEW",
@@ -836,13 +843,7 @@ impl App {
             }
             return;
         }
-        let footer_rows = if area.height >= 30 { 2 } else { 1 };
-        let body = Rect::new(
-            area.x,
-            area.y + 1,
-            area.width,
-            area.height - 1 - footer_rows,
-        );
+        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
         let mut crumbs = vec![self.ctx.repo.clone()];
         let (keys, state) = match (self.view, &self.run, &self.inspect) {
             (View::Plan, Some(run), _) => {
@@ -876,7 +877,7 @@ impl App {
                 (self.plans.footer(), self.state())
             }
         };
-        chrome::header(buf, area, &crumbs, &state, self.g);
+        chrome::header(buf, area, self.nav(), &crumbs, &state, self.g);
         match (self.view, &self.run, &self.inspect) {
             (View::Plan, Some(run), _) => run.draw(buf, body, self.g),
             (View::Plan, None, Some(inspect)) => {
@@ -891,36 +892,27 @@ impl App {
             }
             _ => self.plans.draw(buf, body, &self.labels(), self.g),
         }
-        if footer_rows == 2 {
-            chrome::keys(buf, area, area.bottom() - 2, &keys, self.g);
-        }
-        let active = if matches!(self.overlay, Some(Overlay::Help)) {
-            Nav::Help
-        } else {
-            self.nav()
+        let palette = [
+            ("↑↓".to_owned(), "select".to_owned()),
+            ("enter".to_owned(), "run command".to_owned()),
+            ("esc".to_owned(), "close".to_owned()),
+        ];
+        let footer: &[(String, String)] = match &self.overlay {
+            Some(Overlay::Palette(_)) => &palette,
+            _ => &keys,
         };
-        chrome::nav(
+        chrome::footer(
             buf,
             area,
             area.bottom() - 1,
-            active,
-            &self.ctx,
+            footer,
+            &self.ctx.version,
             &self.update,
             self.g,
         );
         match &self.overlay {
             Some(Overlay::Help) => crate::help::draw(buf, body, &keys, self.g),
-            Some(Overlay::Palette(p)) => {
-                p.draw(buf, body, self.g);
-                let keys = [
-                    ("↑↓".to_owned(), "select".to_owned()),
-                    ("enter".to_owned(), "run command".to_owned()),
-                    ("esc".to_owned(), "close".to_owned()),
-                ];
-                if footer_rows == 2 {
-                    chrome::keys(buf, area, area.bottom() - 2, &keys, self.g);
-                }
-            }
+            Some(Overlay::Palette(p)) => p.draw(buf, body, self.g),
             None => {}
         }
     }

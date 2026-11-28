@@ -1270,6 +1270,8 @@ Amends D15. The design is docs/tui-design.md; D84–D92 are its decisions.
   class and policy column come from `DefaultClassifier::explain` and `Policy::decide`, both pure,
   called by the TUI.
 
+Amended by D98 (surfaces, the navigator's hierarchy, the console and the dry run grouped).
+
 ## D85 Questions open in a dock; the resume preview only shows
 
 Amends D15.
@@ -1341,7 +1343,8 @@ Amends D15.
   Terminal with Cascadia Mono; each has an ASCII fallback, and `PLANRUN_ASCII=1` switches to them
   all. No Nerd Font, no wide or emoji glyphs.
 
-Amended by D94 (v1 renders 24-bit colour without detecting it).
+Amended by D94 (v1 renders 24-bit colour without detecting it) and D98 (surfaces, five more
+tokens).
 
 ## D90 The runner stays synchronous, on a worker thread
 
@@ -1503,3 +1506,41 @@ Amends D94. Decided in the P7 brainstorm (docs/superpowers/specs/2026-11-28-disc
   it, and its detail says so. The list is made again at every two-second check with one
   `git ls-files`, so a new untracked plan appears without `c`: a process every two seconds is
   cheap next to a missed plan, and simpler than watching directories (D1).
+
+## D98 Surfaces instead of hairlines, a lighter chrome
+
+Amends D84 and D89. Decided on the design canvas ("Proposal: less wall-of-text") and in the P8
+review (docs/superpowers/specs/2026-11-28-p8-less-wall-of-text-design.md).
+
+- **Regions are surfaces.** Each fills its own background: the navigator `side`, the inspector
+  and the Plans and History panels `bg0`, the console, the dry run and the dock `well`. Their
+  title bands are `sideband`, `bg1` and `wellband`. The gaps between regions are one column or
+  one row of `gut`, where the hairlines were. Every panel keeps one padding column on each side
+  and a blank row under its band; focus stays `▎` and the title in act. The 256-colour indices
+  are pinned so that adjacent regions never share one: gut 232, well 233, bg0 234, side 235,
+  sideband 236, wellband 234, bg1 235. D89's colour rules are unchanged.
+- **The navigator's hierarchy** is weight and colour: a task's id in meta and its title in fg,
+  both bold; a step in fg2; an action in fg3, except the selected one (fg, bold) and the running
+  one (fg). A blank row separates tasks; it is drawn, never selected.
+- **Tags only where they add something.** No `auto`, `applied`, open `gate` or duration of a
+  finished action. Shown: Inspect's other policy tags (`ask`, `type yes`, `skip`, `waits`), the
+  running action's elapsed time, outcome words other than passed, a folded task's commit hash, a
+  task's Manual count (`⚑ n`), and `gate shut` (warn) on a pending commit once the journal shows
+  an outcome of its task that closes the gate (D75: failed, unconfirmed, skipped by you,
+  accepted, a missing `Generated` path). A Gate that ran in an ended session also closes it; the
+  tag does not show that, and the runner's question still asks.
+- **The console** groups by task: a separator `── P2-T2 <title> ───` replaces the TASK lines,
+  with `✓` and the hash, or `✕ stopped`, once the task ended. An event is a glyph and fg2 text
+  (`·` prose and preflight, `±` a step's files, `✓` a step found done, `⊙` a commit, a verdict's
+  `✓ ✕ ! ⊘`); a command is `$ …` in act; output sits under a `│` gutter, stderr under `▌` in
+  warn. The filters select the same kinds as before. Prose from `Ui::status` is still never
+  parsed, so it gets a fixed glyph.
+- **Times** are hidden; `t` shows and hides them (mm:ss since the run started, D94) for the
+  session. There is no configuration file to keep the choice in.
+- **The dry run** lists ERRORS, then NEEDS YOU (would ask, typed yes, waits), then WARNINGS
+  (depends, dirt and manifest warnings), then one line for what simulates cleanly, what is
+  skipped and what is not simulated. The band counts `✕ n · ✓ n · ! n`, zeros left out.
+- **Chrome.** The header holds the view tabs (Plans, Plan, History; F2–F4 still switch). The
+  footer is one row at every size: the contextual keys as `key label`, `? all keys` last and
+  always shown, the update indicator bottom-right. The plans directory moves to the Plans band
+  (`5 in ./plans`); the target is the header's first crumb.

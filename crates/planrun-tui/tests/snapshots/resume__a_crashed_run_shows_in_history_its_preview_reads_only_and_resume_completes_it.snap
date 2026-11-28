@@ -2,8 +2,8 @@
 source: crates/planrun-tui/tests/resume.rs
 expression: text
 ---
- 0  PLANRUN  greeter › history › assay-style.md › resume preview                READ-ONLY   nothing locked, run or written
-   0-0 fg/bg1, 1-7 fg/bg1 b, 8-9 fg/bg1, 10-16 fg2/bg1, 17-19 fg3/bg1, 20-26 fg2/bg1, 27-29 fg3/bg1, 30-43 fg2/bg1, 44-46 fg3/bg1, 47-60 fg/bg1 b, 61-75 fg/bg1, 76-86 meta/bg1 b, 87-118 fg3/bg1, 119-119 fg/bg1
+ 0  PLANRUN   Plans  Plan  History   greeter › history › assay-style.md › res…  READ-ONLY   nothing locked, run or written
+   0-0 fg/bg1, 1-7 fg/bg1 b, 8-9 fg/bg1, 10-22 fg3/bg1, 23-31 act/bg2 b, 32-33 fg/bg1, 34-40 fg2/bg1, 41-43 fg3/bg1, 44-50 fg2/bg1, 51-53 fg3/bg1, 54-67 fg2/bg1, 68-70 fg3/bg1, 71-74 fg/bg1 b, 75-75 fg/bg1, 76-86 meta/bg1 b, 87-118 fg3/bg1, 119-119 fg/bg1
  1 
  2       RESUME PREVIEW  from the journal (analyse) and a read-only look at the disk, taken 12:34:56 UTC
    6-19 fg/bg0 b, 22-100 fg3/bg0
@@ -45,15 +45,14 @@ expression: text
 26 
 27 
 28 
-29       ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+29 
+30       ────────────────────────────────────────────────────────────────────────────────────────────────────────────
    6-113 rule/bg0
-30        enter  start resume: takes the lock and checks everything again; questions come in the dock
+31        enter  start resume: takes the lock and checks everything again; questions come in the dock
    6-12 fg/bg2 b, 13-97 fg2/bg0
-31 
-32       This preview explains what resume (D14, D77) will find; it holds no answers and decides nothing.
+32 
+33       This preview explains what resume (D14, D77) will find; it holds no answers and decides nothing.
    6-101 fg3/bg0
-33 
-34   enter  start resume    g  refresh preview    esc  back
-   0-0 fg/bg1, 1-7 fg/bg2 b, 8-20 fg2/bg1, 21-23 fg/bg1, 24-26 fg/bg2 b, 27-42 fg2/bg1, 43-45 fg/bg1, 46-50 fg/bg2 b, 51-55 fg2/bg1, 56-119 fg/bg1
-35   F1 Help   F2 Plans   F3 Plan   F4 History     target C:\src\greeter  ·  plans ./plans                   planrun 0.1.0
-   0-0 fg/bg1, 1-9 fg3/bg1, 10-10 fg/bg1, 11-20 fg3/bg1, 21-21 fg/bg1, 22-30 fg3/bg1, 31-31 fg/bg1, 32-43 act/bg2 b, 44-47 fg/bg1, 48-54 fg3/bg1, 55-68 fg2/bg1, 69-79 fg3/bg1, 80-86 fg2/bg1, 87-105 fg/bg1, 106-118 fg3/bg1, 119-119 fg/bg1
+34 
+35  enter start resume   g refresh preview   esc back   ? all keys                                           planrun 0.1.0
+   0-0 fg/bg1, 1-5 fg/bg1 b, 6-6 fg/bg1, 7-18 fg3/bg1, 19-21 fg/bg1, 22-22 fg/bg1 b, 23-23 fg/bg1, 24-38 fg3/bg1, 39-41 fg/bg1, 42-44 fg/bg1 b, 45-45 fg/bg1, 46-49 fg3/bg1, 50-52 fg/bg1, 53-53 fg/bg1 b, 54-54 fg/bg1, 55-62 fg3/bg1, 63-105 fg/bg1, 106-118 fg3/bg1, 119-119 fg/bg1

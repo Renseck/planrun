@@ -13,7 +13,7 @@ use ratatui::style::Style;
 use planrun_model::ActionKind;
 use planrun_parse::{Parsed, TaskCoverage};
 
-use crate::draw::{Pen, band, hrule, section, select_row};
+use crate::draw::{Pen, Surface, band, hrule, section, select_row};
 use crate::glyph::{Glyph, Glyphs};
 use crate::jobs::{Bg, Job, PlanFile, RunState, Stamp};
 use crate::keys::Key;
@@ -264,7 +264,6 @@ impl Plans {
             ("c".into(), "re-check".into()),
             ("/".into(), "filter".into()),
             ("ctrl+k".into(), "commands".into()),
-            ("?".into(), "help".into()),
         ]
     }
 
@@ -273,19 +272,15 @@ impl Plans {
         let split = area.right().saturating_sub(DETAIL);
         let table = Rect::new(area.x, area.y, split - area.x, area.height);
         let detail = Rect::new(split + 2, area.y, area.right() - split - 2, area.height);
-        crate::draw::vrule(buf, split, area.y, area.bottom(), g);
+        crate::draw::gut(buf, Rect::new(split, area.y, 1, area.height));
         self.draw_table(buf, table, labels, g);
         self.draw_detail(buf, detail, labels, g);
     }
 
     fn draw_table(&self, buf: &mut Buffer, area: Rect, labels: &Labels, g: Glyphs) {
         let count = self.entries.len();
-        let what = format!(
-            "{count} file{} in {}",
-            if count == 1 { "" } else { "s" },
-            labels.plans
-        );
-        band(buf, area, true, "PLANS", &what, g);
+        let what = format!("{count} in {}", labels.plans);
+        band(buf, area, Surface::Base, true, "PLANS", &what, g);
         let mut pen = Pen::new(buf, area.x, area.y, area.right().saturating_sub(1), g);
         match (&self.filter, self.editing) {
             (Some(f), true) => pen.right(
@@ -400,8 +395,8 @@ impl Plans {
 
     fn draw_detail(&self, buf: &mut Buffer, area: Rect, labels: &Labels, g: Glyphs) {
         let name = self.current().map_or("", |e| e.name.as_str());
-        let band_area = Rect::new(area.x - 1, area.y, area.width + 1, 1);
-        band(buf, band_area, false, "PLAN", name, g);
+        let band_area = Rect::new(area.x - 1, area.y, area.width + 1, area.height);
+        band(buf, band_area, Surface::Base, false, "PLAN", name, g);
         let Some(entry) = self.current() else {
             return;
         };
@@ -473,11 +468,7 @@ impl Plans {
         Pen::new(buf, area.x, y + 2, right, g)
             .text("before each task, and in every dry run", fg(Token::Fg2));
         if parsed.is_some() && y + 4 < area.bottom() {
-            Pen::new(buf, area.x, y + 4, right, g).chip(
-                "enter",
-                "inspect with a dry run",
-                Token::Bg0,
-            );
+            Pen::new(buf, area.x, y + 4, right, g).chip("enter", "inspect with a dry run");
         }
     }
 

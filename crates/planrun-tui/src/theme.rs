@@ -1,5 +1,7 @@
-//! The colour tokens (docs/tui-design.md §4, decision D89). v1 renders 24-bit colour only; each
-//! token keeps its 256-colour index for the fallback that comes later.
+//! The colour tokens (docs/tui-design.md §4, decisions D89, D98). v1 renders 24-bit colour only;
+//! each token keeps its 256-colour index for the fallback that comes later. Regions are told
+//! apart by their surface (`bg0`, `side`, `well`), each with its title band, and the gaps
+//! between them are `gut` (D98).
 //!
 //! The rules: green only after verification, amber only when planrun waits for you (or for a
 //! warning), red for failure and the Destructive class, blue for focus and the running action,
@@ -10,13 +12,13 @@ use ratatui::style::{Color, Modifier, Style};
 /// One colour token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Token {
-    /// App background.
+    /// App background, the surface of the inspector and of the Plans and History panels.
     Bg0,
-    /// Header, footer, panel titles, the dock's band.
+    /// Header, footer, the title bands on bg0.
     Bg1,
     /// Selection, key chips, inputs, overlays.
     Bg2,
-    /// Hairlines between panels.
+    /// Section rules, the console's task separators and output gutter.
     Rule,
     /// The overlay frame.
     Border,
@@ -40,11 +42,21 @@ pub enum Token {
     AddBg,
     /// A diff's deleted row.
     DelBg,
+    /// The navigator's surface.
+    Side,
+    /// The title band on `side`.
+    SideBand,
+    /// The console's, the dry run's and the dock's surface.
+    Well,
+    /// The title band on `well`.
+    WellBand,
+    /// The gaps between regions.
+    Gut,
 }
 
 impl Token {
     /// Every token, in the design's order.
-    pub const ALL: [Token; 15] = [
+    pub const ALL: [Token; 20] = [
         Token::Bg0,
         Token::Bg1,
         Token::Bg2,
@@ -60,6 +72,11 @@ impl Token {
         Token::Meta,
         Token::AddBg,
         Token::DelBg,
+        Token::Side,
+        Token::SideBand,
+        Token::Well,
+        Token::WellBand,
+        Token::Gut,
     ];
 
     /// Its 24-bit value.
@@ -80,15 +97,23 @@ impl Token {
             Token::Meta => (0xB6, 0x9B, 0xD9),
             Token::AddBg => (0x1B, 0x32, 0x29),
             Token::DelBg => (0x3A, 0x22, 0x28),
+            Token::Side => (0x16, 0x20, 0x2A),
+            Token::SideBand => (0x1E, 0x29, 0x35),
+            Token::Well => (0x0C, 0x11, 0x17),
+            Token::WellBand => (0x15, 0x1D, 0x26),
+            Token::Gut => (0x08, 0x0C, 0x10),
         }
     }
 
-    /// Its index in the 256-colour palette, for the fallback mode (not used in v1).
+    /// Its index in the 256-colour palette, for the fallback mode (not used in v1). Adjacent
+    /// regions never share one (D98).
     pub fn index256(self) -> u8 {
         match self {
-            Token::Bg0 => 234,
-            Token::Bg1 | Token::AddBg => 235,
-            Token::Bg2 | Token::DelBg => 236,
+            Token::Gut => 232,
+            Token::Well => 233,
+            Token::Bg0 | Token::WellBand => 234,
+            Token::Bg1 | Token::AddBg | Token::Side => 235,
+            Token::Bg2 | Token::DelBg | Token::SideBand => 236,
             Token::Rule => 237,
             Token::Border => 60,
             Token::Fg => 254,
@@ -120,6 +145,11 @@ impl Token {
             Token::Meta => "meta",
             Token::AddBg => "addbg",
             Token::DelBg => "delbg",
+            Token::Side => "side",
+            Token::SideBand => "sideband",
+            Token::Well => "well",
+            Token::WellBand => "wellband",
+            Token::Gut => "gut",
         }
     }
 
@@ -176,8 +206,28 @@ mod tests {
         assert_eq!(
             indices,
             [
-                234, 235, 236, 237, 60, 254, 109, 66, 72, 179, 174, 110, 140, 235, 236
+                234, 235, 236, 237, 60, 254, 109, 66, 72, 179, 174, 110, 140, 235, 236, 235, 236,
+                233, 234, 232
             ]
         );
+    }
+
+    #[test]
+    fn adjacent_regions_never_share_a_256_index() {
+        let pairs = [
+            (Token::Gut, Token::Bg0),
+            (Token::Gut, Token::Side),
+            (Token::Gut, Token::Well),
+            (Token::Gut, Token::Bg1),
+            (Token::Gut, Token::SideBand),
+            (Token::Gut, Token::WellBand),
+            (Token::Side, Token::SideBand),
+            (Token::Bg0, Token::Bg1),
+            (Token::Well, Token::WellBand),
+            (Token::Bg1, Token::SideBand),
+        ];
+        for (a, b) in pairs {
+            assert_ne!(a.index256(), b.index256(), "{} and {}", a.name(), b.name());
+        }
     }
 }

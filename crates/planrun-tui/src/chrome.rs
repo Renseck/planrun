@@ -1,6 +1,6 @@
-//! The shell every view shares (docs/tui-design.md §3): the header band with the crumbs and the
-//! state on the right, the footer's contextual keys (from 30 rows up) and its navigation line
-//! with the target, the plans directory and the update indicator pinned bottom-right.
+//! The shell every view shares (docs/tui-design.md §3, D98): the header band with the view tabs,
+//! the crumbs and the state on the right, and the footer: one row of contextual keys at every
+//! size, `? all keys` last, with the update indicator pinned bottom-right.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -8,18 +8,16 @@ use ratatui::style::Style;
 
 use crate::draw::{Pen, fill};
 use crate::glyph::{Glyph, Glyphs};
-use crate::jobs::{Context, UpdateState};
+use crate::jobs::UpdateState;
 use crate::text;
-use crate::theme::{Token, bold, on};
+use crate::theme::{Token, bold, fg, on};
 
 /// The smallest terminal v1 lays out (§11): below it the TUI says so.
 pub const MIN: (u16, u16) = (100, 30);
 
-/// The views F2–F4 switch between, and F1.
+/// The views F2–F4 switch between: the header's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
-    /// F1.
-    Help,
     /// F2.
     Plans,
     /// F3.
@@ -28,10 +26,12 @@ pub enum Nav {
     History,
 }
 
-/// The header: ` PLANRUN  crumb › crumb › current`, and `right` ending one cell before the edge.
+/// The header: ` PLANRUN  Plans  Plan  History  crumb › crumb › current` (the active tab in act
+/// on bg2), and `right` ending one cell before the edge.
 pub fn header(
     buf: &mut Buffer,
     area: Rect,
+    active: Nav,
     crumbs: &[String],
     right: &[(String, Style)],
     g: Glyphs,
@@ -43,19 +43,28 @@ pub fn header(
         .right()
         .saturating_sub(u16::try_from(right_w).unwrap_or(u16::MAX) + 2);
     let mut pen = Pen::new(buf, area.x + 1, area.y, crumbs_end, g);
-    pen.text("PLANRUN", bold(Token::Fg).bg(Token::Bg1.color()))
-        .gap(2);
+    pen.text("PLANRUN", bold(Token::Fg)).gap(2);
+    for (nav, label) in [
+        (Nav::Plans, "Plans"),
+        (Nav::Plan, "Plan"),
+        (Nav::History, "History"),
+    ] {
+        let style = if nav == active {
+            bold(Token::Act).bg(Token::Bg2.color())
+        } else {
+            fg(Token::Fg3)
+        };
+        pen.text(&format!(" {label} "), style);
+    }
+    pen.gap(2);
     for (i, crumb) in crumbs.iter().enumerate() {
         if i > 0 {
-            pen.text(
-                &format!(" {} ", g.get(Glyph::Crumb)),
-                on(Token::Fg3, Token::Bg1),
-            );
+            pen.text(&format!(" {} ", g.get(Glyph::Crumb)), fg(Token::Fg3));
         }
         let style = if i + 1 == crumbs.len() {
-            bold(Token::Fg).bg(Token::Bg1.color())
+            bold(Token::Fg)
         } else {
-            on(Token::Fg2, Token::Bg1)
+            fg(Token::Fg2)
         };
         pen.text(crumb, style);
     }
@@ -68,62 +77,47 @@ pub fn header(
     }
 }
 
-/// The contextual keys: chips on bg1, three cells apart.
-pub fn keys(buf: &mut Buffer, area: Rect, y: u16, keys: &[(String, String)], g: Glyphs) {
-    let row = Rect::new(area.x, y, area.width, 1);
-    fill(buf, row, on(Token::Fg, Token::Bg1));
-    let mut pen = Pen::new(buf, area.x + 1, y, area.right(), g);
-    for (i, (key, label)) in keys.iter().enumerate() {
-        if i > 0 {
-            pen.gap(3);
-        }
-        pen.chip(key, label, Token::Bg1);
-    }
-}
-
-/// The navigation line: F1–F4 (the active one in act on bg2), the target and the plans
-/// directory, and the update indicator, never green or red.
-pub fn nav(
+/// The footer on row `y`: the contextual keys as `key label` (the key fg bold, the label fg3,
+/// three cells apart), `? all keys` last and always shown (a view's keys that do not fit whole
+/// are left out), and
+/// the update indicator, never green or red.
+pub fn footer(
     buf: &mut Buffer,
     area: Rect,
     y: u16,
-    active: Nav,
-    ctx: &Context,
+    keys: &[(String, String)],
+    version: &str,
     update: &UpdateState,
     g: Glyphs,
 ) {
     let row = Rect::new(area.x, y, area.width, 1);
     fill(buf, row, on(Token::Fg, Token::Bg1));
-    let (indicator, style) = indicator(update, &ctx.version, g);
+    let (indicator, style) = indicator(update, version, g);
     let end = area
         .right()
-        .saturating_sub(u16::try_from(text::width(&indicator)).unwrap_or(0) + 2);
-    let mut pen = Pen::new(buf, area.x + 1, y, end, g);
-    let tabs = [
-        (Nav::Help, "F1 Help"),
-        (Nav::Plans, "F2 Plans"),
-        (Nav::Plan, "F3 Plan"),
-        (Nav::History, "F4 History"),
-    ];
-    for (i, (nav, label)) in tabs.iter().enumerate() {
-        if i > 0 {
-            pen.gap(1);
+        .saturating_sub(u16::try_from(text::width(&indicator)).unwrap_or(0) + 4);
+    let all = ("?".to_owned(), "all keys".to_owned());
+    let width = |(key, label): &(String, String)| text::width(key) + 1 + text::width(label);
+    let mut room = usize::from(end.saturating_sub(area.x + 1)).saturating_sub(width(&all));
+    let mut shown: Vec<&(String, String)> = Vec::new();
+    for key in keys {
+        let w = width(key) + 3;
+        if w > room {
+            break;
         }
-        let style = if *nav == active {
-            bold(Token::Act).bg(Token::Bg2.color())
-        } else {
-            on(Token::Fg3, Token::Bg1)
-        };
-        pen.text(&format!(" {label} "), style);
+        room -= w;
+        shown.push(key);
     }
-    pen.gap(4);
-    pen.text("target ", on(Token::Fg3, Token::Bg1))
-        .text(&ctx.target, on(Token::Fg2, Token::Bg1))
-        .text(
-            &format!("  {}  plans ", g.get(Glyph::Dot)),
-            on(Token::Fg3, Token::Bg1),
-        )
-        .text(&ctx.plans_label, on(Token::Fg2, Token::Bg1));
+    shown.push(&all);
+    let mut pen = Pen::new(buf, area.x + 1, y, end, g);
+    for (i, (key, label)) in shown.into_iter().enumerate() {
+        if i > 0 {
+            pen.gap(3);
+        }
+        pen.text(key, bold(Token::Fg))
+            .gap(1)
+            .text(label, fg(Token::Fg3));
+    }
     let mut pen = Pen::new(buf, end, y, area.right().saturating_sub(1), g);
     pen.right(&indicator, style);
 }
@@ -159,5 +153,33 @@ pub fn too_small(buf: &mut Buffer, area: Rect, g: Glyphs) {
         };
         let mut pen = Pen::new(buf, x, top + u16::try_from(i).unwrap_or(0), area.right(), g);
         pen.text(line, style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_footer_leaves_out_keys_that_do_not_fit_and_keeps_all_keys() {
+        let area = Rect::new(0, 0, 60, 1);
+        let mut buf = Buffer::empty(area);
+        let keys: Vec<(String, String)> = [("enter", "inspect"), ("R", "run…"), ("tab", "panel")]
+            .iter()
+            .map(|(k, l)| ((*k).to_owned(), (*l).to_owned()))
+            .collect();
+        footer(
+            &mut buf,
+            area,
+            0,
+            &keys,
+            "0.1.0",
+            &UpdateState::Current,
+            Glyphs::unicode(),
+        );
+        let row = crate::grid::grid(&buf);
+        assert!(row.contains("enter inspect   R run…   ? all keys"), "{row}");
+        assert!(!row.contains("tab"), "{row}");
+        assert!(row.contains("planrun 0.1.0"), "{row}");
     }
 }

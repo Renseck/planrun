@@ -1,7 +1,8 @@
 # planrun TUI — Design
 
-Status: adopted (r4), built in P6c. Its decisions are D84–D94 in docs/decisions.md; the changes
-outside planrun-tui (§9) are P6b, the TUI itself P6c (docs/roadmap.md). Mockups: the "Planrun
+Status: adopted (r4), built in P6c; its look reworked in P8 (D98: surfaces, hierarchy, a lighter
+chrome). Its decisions are D84–D94 and D98 in docs/decisions.md; the changes outside planrun-tui
+(§9) are P6b, the TUI itself P6c (docs/roadmap.md). Mockups: the "Planrun
 TUI — Design" canvas (https://claude.ai/artifact/2nYJNnJv2YeMu6VpVxmbij). Every artboard is a
 real cell grid (120 × 36, or 80 × 24).
 
@@ -56,6 +57,12 @@ docs/decisions.md holds them as D84–D92, with what P6b settled.
   discovered plans); only key presses count, and one loop polls keys and drains the app's
   channel; times are UTC.
 
+- **D98 — Surfaces instead of hairlines, a lighter chrome** (amends D84, D89). Regions fill their
+  own surface with gut gaps between them (§4); the navigator's hierarchy is weight and colour,
+  and tags appear only where they add something (§5, §6.B/C); the console groups by task with
+  glyphs, its times behind `t`; the dry run lists what needs you first; the header holds the
+  view tabs, the footer is one row (§3).
+
 Not in v1: **pause**. Asking under `--auto` turns Auto into Ask, a decision change the UI may not
 make. If wanted, it is its own decision with runner support: a flag read before each action,
 journaled as the decision it produced.
@@ -66,7 +73,7 @@ journaled as the decision it produced.
 |---|---|---|
 | navigator states, durations, outcome tags, change-state chips (APPLIED from `step-written`, COMMITTED from the commit's HEAD), History | the journal: `Journal::observe` (journal.rs:374) sees every Record (task-start, step-prepared, step-written, action-start with decision and HEAD, action-end with outcome, status, errored, cwd, tail and HEAD, answer, gate-override, task-end, run-end) plus `Seam::Wrote` | the observer slot is single and the e2e seam (D82) uses it: make it a `Vec` or chain the two. The observer is built on the worker thread and captures a `Sender` (it is not `Send`) |
 | live console output | `Ui::output(OutLine)` (shell/mod.rs:63): `{ stream: Stdout\|Stderr, text, newline }`, exact order within a stream, arrival order across the two | none |
-| prose: task headers, notes, findings as text | `Ui::status(&str)`, shown as console `EVENT` lines | none; never parsed |
+| prose: task headers, notes, findings as text | `Ui::status(&str)`, shown as console events with a fixed glyph (D98) | none; never parsed |
 | question bodies | `Question.text` plus the `QuestionKind` payload (D86): the policy `Decision` with its `Classification` reasons, preflight `Finding`s, expectation detail | `QuestionKind` enum |
 | mismatch alignment (expected line ↔ output line) | `expect::check` | return the alignment; today `Mismatch::Line` (expect.rs:48) holds only the unmatched line |
 | Inspect: per-action verdicts | `dry_run` (preflight.rs:126) returns `DryRun { start: Vec<Finding>, tasks: Vec<TaskReport> }`, with a per-action `Outcome` (Ok / WouldAsk / Failed / Depends / NotRun / NotChecked / Waits / Shown) | type `Outcome::Ok` and `WouldAsk` (blob ids, the decision) instead of `String`; `planrun-cli/src/dry_run.rs` formats them as today |
@@ -91,28 +98,36 @@ Background checks never replace preflight.
 ## 3. Shell (every view)
 
 ```
-row 0      header band   PLANRUN  crumb › crumb › current           mode chip · state
+row 0      header band   PLANRUN  Plans  Plan  History  crumb › crumb › current   mode chip · state
 rows 1..   view body
-row h-2    footer 1      contextual keys as chips                   (only when h ≥ 30)
-row h-1    footer 2      F1 Help F2 Plans F3 Plan F4 History · target · plans     UPDATE
+row h-1    footer        key label   key label   …   ? all keys                    planrun 0.2.1
 ```
 
+- **Header tabs:** the active view in act bold on bg2, the others fg3. F2–F4 switch them; F1
+  opens help, which is not a tab.
 - **Header state:** `○ idle`, ` INSPECT  policy default`, ` RUN  ◉ executing`, `◆ waiting for you`,
   `✕ stopped`. Other runs: `· running in pid 4812` (fg2) when `lock::live` says a run is live
   (the pid from `lock.pid`, shown only), `· 1 interrupted run` (warn) only when no run is live
   and a journal has no run-end.
+- **Footer:** one row at every size. The contextual keys as `key label` (the key fg bold, the
+  label fg3, three cells apart), no chips; a key that does not fit whole is left out, and
+  `? all keys` is last and always shown.
 - **Update indicator:** pinned bottom-right. `planrun 0.1.0` (fg3) when up to date or unchecked,
   `↑ 0.2.0 available` (meta), `update check failed` (fg3). Never green or red.
-- Below 30 rows the footer is one line.
 
 ## 4. Tokens
 
 | token | hex | 256 | use |
 |---|---|---|---|
-| bg0 | #111820 | 234 | app background |
-| bg1 | #19232E | 235 | header, footer, panel titles, dock band |
+| bg0 | #111820 | 234 | app background; the inspector, Plans and History panels |
+| bg1 | #19232E | 235 | header, footer, the bands on bg0 |
 | bg2 | #263442 | 236 | selection, key chips, inputs, overlays |
-| rule | #2E3D4C | 237 | hairlines between panels |
+| side | #16202A | 235 | the navigator |
+| sideband | #1E2935 | 236 | the band on side |
+| well | #0C1117 | 233 | the console, the dry run, the dock |
+| wellband | #151D26 | 234 | the band on well |
+| gut | #080C10 | 232 | the gaps between regions |
+| rule | #2E3D4C | 237 | section rules, the console's task separators and output gutter |
 | border | #526579 | 60 | overlay frame |
 | fg | #D8E1E9 | 254 | primary text |
 | fg2 | #91A3B5 | 109 | secondary text |
@@ -124,6 +139,12 @@ row h-1    footer 2      F1 Help F2 Plans F3 Plan F4 History · target · plans 
 | meta | #B69BD9 | 140 | hashes, ids, versions, absorbed blocks |
 | addbg | #1B3229 | 235 | diff addition row |
 | delbg | #3A2228 | 236 | diff deletion row |
+
+**Surfaces (D98).** Each region fills its own surface, its title band on the surface's band
+colour; the gaps between regions are one column or one row of gut, not hairlines. Every panel
+keeps one padding column on each side and a blank row under its band. The 256 indices are pinned
+so that adjacent regions never share one (gut 232, well 233, bg0 234, side 235, sideband 236);
+wellband shares 234 with bg0 across a gut row, bg1 shares 235 with side only through sideband.
 
 In 256-colour mode the diff rows lose their tint; the `+`/`-` sign colours carry the meaning.
 Mode: truecolor when `COLORTERM` is `truecolor`/`24bit` or `WT_SESSION` is set; otherwise 256;
@@ -155,8 +176,11 @@ list in the crate README covers rendering in Windows Terminal with Cascadia Mono
 table, and the whole set has one switch (`PLANRUN_ASCII=1`) for terminals that render badly.
 
 Change-state chips: `PLANNED` (fg2), `APPLIED` (act), `COMMITTED` (ok, with the hash in meta).
-Policy tags in Inspect: `auto`, `ask`, `type yes`, `skip`, `waits`, `gate`. In Run the tag
-becomes the outcome (duration, `applied`, hash, `mismatch`).
+Tags appear only where they add something (D98). Inspect: `ask`, `type yes`, `skip`, `waits`
+(no `auto`, no open gate), and a task's Manual count `⚑ n`. Run: the running action's elapsed
+time, `waiting` or `yes?`, an outcome word other than passed (`accepted`, `skipped by you`, …),
+a folded task's commit hash, a pending task's `⚑ n`, and `gate shut` (warn) on a pending commit
+once its task holds an outcome that closes the gate (D75); no `applied`, no durations.
 
 ## 6. Views
 
@@ -166,22 +190,36 @@ A table of plan files, `PLAN · FORMAT · TASKS · CHECK · RUN`, with check and
 columns. The selected plan's detail shows the outline with a 16-cell coverage strip per task
 (action, absorbed, manifest, note, manual; a non-zero manual count is always at least one cell),
 the CHECK diagnostics, the journal STATUS, and a PREFLIGHT line saying it is not a background
-check. Keys: `enter` Inspect, `R` opens Inspect and runs from there (a run is always preceded
-by a visible dry run and policy), `c` re-check, `/` filter.
+check. The band says how many plans there are and where (`5 in ./plans`). Keys: `enter`
+Inspect, `R` opens Inspect and runs from there (a run is always preceded by a visible dry run
+and policy), `c` re-check, `/` filter.
 
 ### B/C. Plan view (F3)
 
+- **Regions:** the navigator on side, the upper right on bg0, the lower right on well, a gut
+  column and a gut row between them (§4).
 - **Navigator** (36 columns): Task → Step → Action. Completed tasks fold to one line with their
   hash. A row is status glyph, kind glyph, label, tag; the selected row has a bg2 background and
-  a `▌`.
+  a `▌`. A task's id is meta bold and its title fg bold, a step fg2, an action fg3 (the selected
+  one fg bold, the running one fg); the status glyph keeps its colour. A blank row separates
+  tasks; the keys never land on it.
 - **Upper right.** Inspect: ACTION (kind, path, class and reasons, the policy decision under the
   assumed policy, the dry-run verdict, the plan source line, the planned diff). Run: CHANGES (tabs
   of the task's files with `+n −m`, `ctrl+p`, then the diff with its change-state chip). Diffs are
   unified; split (`s`) only at 160 columns or more. No syntax highlighting in v1.
-- **Lower right.** Inspect: DRY RUN, marked "advisory · preflight decides at run time". Run:
-  CONSOLE with columns `time · label · text`. Labels: `TASK`, `PRE`, `FILE`, `RUN`, `out`, `err`
-  (warn, with a gutter mark), `VERIFY`, `COMMIT`, `EVENT` (status prose). Filters 1–5;
-  `⇣ following` until you scroll; `f` resumes.
+- **Lower right.** Inspect: DRY RUN, marked "advisory · preflight decides at run time", in
+  groups: ERRORS (`✕`, err), NEEDS YOU (would ask, typed yes, waits), WARNINGS (depends, dirt,
+  manifest warnings), then one summary line for what simulates cleanly, what is skipped and
+  what is not simulated. A row is glyph, task id (meta), what (fg), why (fg2; err for a
+  Destructive typed yes and for errors). The band counts `✕ n · ✓ n · ! n`, zeros left out.
+  Run: CONSOLE, grouped by task: a separator `── P2-T2 <title> ───` with `✓` and the hash, or
+  `✕ stopped`, once the task ended. An event is a glyph coloured by status and fg2 text (`·`
+  prose and preflight, `±` a step's files, `✓` a step found done, `⊙` a commit with its hash,
+  a verdict's `✓ ✕ ! ⊘`); a command is `$ …` in act; stdout sits under a `│` gutter in rule,
+  stderr under `▌` in warn. Times (mm:ss since the run started) are hidden until `t`, for the
+  session. Filters 1–5 select the same kinds (events, output, verdicts, warnings);
+  `⇣ following` until you scroll; `f` resumes. The band shows `t times` beside the follow
+  state.
 - **Policy in Inspect:** `a` changes the assumed policy (auto classes, expected failures). The
   tags are computed again from `Policy::decide`; the dry run is not run again, since it takes no
   policy. `R` uses the assumed policy, once the dry run is there; `shift+R` runs from the
@@ -190,8 +228,8 @@ by a visible dry run and policy), `c` re-check, `/` filter.
 
 ### D. Decision dock
 
-It covers the console's region. It has an amber band (`▐`, title, and on the right the task, step
-and shell), the body, and the answers. The answers come from `Question.choices`; when
+It covers the console's region, on well with its band on wellband (D98). It has an amber band
+(`▐`, title, and on the right the task, step and shell), the body, and the answers. The answers come from `Question.choices`; when
 `Question.typed` is set there is an input field and the choice words are listed beside it.
 Footer and header switch to the dock. `tab` moves focus into the tree and inspector to look
 around before answering.
@@ -259,7 +297,7 @@ Focus: `tab` / `shift+tab`. The focused panel's band shows `▎` and a title in 
 | key | action |
 |---|---|
 | F1 / ? | help / contextual help |
-| F2 F3 F4 | Plans · Plan · History |
+| F2 F3 F4 | Plans · Plan · History (the header's tabs) |
 | ↑↓ j k · ←→ h l | move · fold and unfold |
 | enter | open / inspect |
 | esc | back (in a dock: nothing; answers are explicit) |
@@ -268,7 +306,7 @@ Focus: `tab` / `shift+tab`. The focused panel's band shows `▎` and a title in 
 | c | re-check plan |
 | o | open shell (round trip, §2) |
 | ctrl+c | end planrun after a confirm in the dock (D91) |
-| f · 1–5 · s | follow · console filter · split diff |
+| f · 1–5 · t · s | follow · console filter · console times · split diff |
 | ctrl+k · ctrl+p | commands · go to file or action |
 | q | back; quits only from Plans with no run active |
 
@@ -280,7 +318,7 @@ Typed questions take the whole word and `enter`; a single key never answers them
 |---|---|
 | ≥ 160 × 40 | as at 120 × 36; split diff allowed |
 | 100–159 × ≥ 30 | three panels |
-| < 100 or < 30 rows | one pane at a time (`1 plan · 2 changes · 3 console`); the navigator becomes a task strip; one footer line; a dock takes the whole pane |
+| < 100 or < 30 rows | one pane at a time (`1 plan · 2 changes · 3 console`); the navigator becomes a task strip; a dock takes the whole pane |
 | < 60 × 16 | "terminal too small"; the run continues |
 
 ## 9. Changes outside planrun-tui
@@ -306,7 +344,8 @@ All in planrun-exec, all small, none of them changes a decision:
 **In v1:** the shell, Plans, the plan view in both modes, the dock with every `QuestionKind`,
 History, the resume preview, and the command palette (`ctrl+k`, `ctrl+p`).
 
-**Deferred to a polish phase**, each designed here already:
+**Deferred to a polish phase** (P9, after P8's D98; 256 colour first, since it touches every
+style), each designed here already:
 
 - the compact layout below 100 × 30. In v1, below 100 × 30 the TUI shows "terminal too small,
   needs 100 × 30" and the run continues underneath. A dock that opens while it is too small is
