@@ -5,6 +5,7 @@
 mod dry_run;
 #[cfg(feature = "e2e")]
 mod e2e;
+mod list;
 mod render;
 mod run;
 mod ui;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use planrun_exec::discover::{self, Discovery};
 use planrun_exec::preflight;
 use planrun_exec::workspace::Workspace;
 use planrun_parse::{Diagnostics, Parsed, Registry, parse_plan, source};
@@ -33,7 +35,7 @@ struct Cli {
 enum Command {
     /// Parse and check a plan; print diagnostics and the coverage report. Writes nothing.
     Check {
-        /// The plan file.
+        /// The plan file, or a name the discovered plans' file names contain (D97).
         plan: PathBuf,
         /// Force a format id instead of detecting one.
         #[arg(long)]
@@ -41,7 +43,7 @@ enum Command {
     },
     /// Print the typed plan, or one task (`P1-T2`) or step (`P1-T2/1`, `P1-T2/intro`).
     Show {
-        /// The plan file.
+        /// The plan file, or a name the discovered plans' file names contain (D97).
         plan: PathBuf,
         /// A task or task/step.
         target: Option<String>,
@@ -51,7 +53,7 @@ enum Command {
     },
     /// Execute a plan in the git repository of the current directory, task by task.
     Run {
-        /// The plan file.
+        /// The plan file, or a name the discovered plans' file names contain (D97).
         plan: PathBuf,
         /// Parse, check and validate against a virtual tree; change nothing, run nothing.
         #[arg(long)]
@@ -77,7 +79,7 @@ enum Command {
     },
     /// Go on with the plan's interrupted or stopped run (D14).
     Resume {
-        /// The plan file.
+        /// The plan file, or a name the discovered plans' file names contain (D97).
         plan: PathBuf,
         /// Force a format id.
         #[arg(long)]
@@ -97,16 +99,19 @@ enum Command {
     },
     /// What the plan's journal says: the tasks done, the one interrupted. Changes nothing.
     Status {
-        /// The plan file.
+        /// The plan file, or a name the discovered plans' file names contain (D97).
         plan: PathBuf,
         /// Force a format id.
         #[arg(long)]
         format: Option<String>,
     },
+    /// The plan files of the current directory's repository, with their formats and journals
+    /// (D96, D97). Changes nothing.
+    List,
     /// The TUI over the repository of the current directory (docs/tui-design.md, D84–D94).
     Tui {
-        /// The directory of plan files; `docs/plans` under the repository's root when not
-        /// given.
+        /// A directory of plan files (its `*.md` files, D94); the discovered plans when not
+        /// given (D97).
         plans_dir: Option<PathBuf>,
     },
     /// Install the latest GitHub release over this executable when it is newer (D83).
@@ -156,8 +161,8 @@ fn main() -> ExitCode {
                 to: to.clone(),
                 restart: *restart,
             };
-            with_plan(plan, format.as_deref(), &mut out, |p, out| {
-                run::run(plan, p, &opts, out)
+            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+                run::run(file, p, &opts, out)
             })
         }
         Command::Resume {
@@ -175,15 +180,19 @@ fn main() -> ExitCode {
                 to: to.clone(),
                 restart: false,
             };
-            with_plan(plan, format.as_deref(), &mut out, |p, out| {
-                run::resume(plan, p, &opts, out)
+            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+                run::resume(file, p, &opts, out)
             })
         }
         Command::Status { plan, format } => {
-            with_plan(plan, format.as_deref(), &mut out, |p, out| {
-                run::status(plan, p, out)
+            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+                run::status(file, p, out)
             })
         }
+        Command::List => match setup(&mut out) {
+            Ok(setup) => list::list(&setup, &mut out),
+            Err(code) => code,
+        },
         Command::Update { check } => update::run(*check, &mut out),
         Command::Tui { plans_dir } => tui(plans_dir.clone(), &mut out),
     };
@@ -224,38 +233,94 @@ fn with_plan(
     path: &Path,
     format: Option<&str>,
     out: &mut String,
-    f: impl FnOnce(&planrun_model::Plan, &mut String) -> u8,
+    f: impl FnOnce(&Path, &planrun_model::Plan, &mut String) -> u8,
 ) -> u8 {
     match load(path, format, out) {
-        Loaded::Parsed(parsed) => f(&parsed.plan, out),
+        Loaded::Parsed(parsed, _, file) => f(&file, &parsed.plan, out),
         Loaded::Failed(code) => code,
     }
 }
 
-/// A plan read and parsed, or the exit code when it was not.
+/// A plan read and parsed, with its format's description (D95) and the file it was read from
+/// (D97), or the exit code when it was not.
 enum Loaded {
-    Parsed(Box<Parsed>),
+    Parsed(Box<Parsed>, String, PathBuf),
     Failed(u8),
 }
 
+/// What discovery found from the current directory (D96), and the registry built from it.
+pub(crate) struct Setup {
+    /// What discovery found.
+    pub(crate) discovery: Discovery,
+    /// The built-in formats with the discovered ones on top (D95).
+    pub(crate) registry: Registry,
+}
+
+/// Discovers from the current directory and layers the formats found over the built-ins; a
+/// problem is a usage problem (exit code 2).
+pub(crate) fn setup(out: &mut String) -> Result<Setup, u8> {
+    let here = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            out.push_str(&format!("planrun: the current directory: {e}\n"));
+            return Err(USAGE);
+        }
+    };
+    let discovery = match Discovery::open(&here, discover::user_dir().as_deref()) {
+        Ok(discovery) => discovery,
+        Err(e) => {
+            out.push_str(&format!("planrun: error[{}]: {e}\n", e.code()));
+            return Err(USAGE);
+        }
+    };
+    let layers = discovery
+        .formats()
+        .iter()
+        .map(|s| (s.id.as_str(), s.text.as_str(), &s.source));
+    match Registry::with_layers(layers) {
+        Ok(registry) => Ok(Setup {
+            discovery,
+            registry,
+        }),
+        Err(e) => {
+            out.push_str(&format!("planrun: the formats: {e}\n"));
+            Err(USAGE)
+        }
+    }
+}
+
 fn load(path: &Path, format: Option<&str>, out: &mut String) -> Loaded {
-    let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
+    let setup = match setup(out) {
+        Ok(setup) => setup,
+        Err(code) => return Loaded::Failed(code),
+    };
+    let resolved = match setup.discovery.resolve(path, &[]) {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            out.push_str(&format!("planrun: error[{}]: {e}\n", e.code()));
+            return Loaded::Failed(USAGE);
+        }
+    };
+    if resolved.by_name {
+        eprintln!("planrun: `{}` is {}", path.display(), resolved.shown);
+    }
+    let name = resolved.shown.clone();
+    let bytes = match std::fs::read(&resolved.path) {
         Ok(bytes) => bytes,
         Err(e) => {
             out.push_str(&format!("planrun: {name}: {e}\n"));
             return Loaded::Failed(USAGE);
         }
     };
-    let registry = match Registry::with_builtins() {
-        Ok(registry) => registry,
-        Err(e) => {
-            out.push_str(&format!("planrun: the built-in formats: {e}\n"));
-            return Loaded::Failed(USAGE);
+    match parse_plan(&setup.registry, &name, &bytes, format) {
+        Ok(parsed) => {
+            let id = parsed.plan.format.0.to_string();
+            let label = setup
+                .registry
+                .origin(&id)
+                .map_or_else(|| id.clone(), |o| o.describe(&id, setup.discovery.root()));
+            Loaded::Parsed(Box::new(parsed), label, resolved.path)
         }
-    };
-    match parse_plan(&registry, &name, &bytes, format) {
-        Ok(parsed) => Loaded::Parsed(Box::new(parsed)),
         Err(diagnostics) => {
             failed(&name, &bytes, &diagnostics, out);
             Loaded::Failed(PLAN_ERRORS)
@@ -275,8 +340,8 @@ fn failed(name: &str, bytes: &[u8], diagnostics: &Diagnostics, out: &mut String)
 }
 
 fn check(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
-    let parsed = match load(path, format, out) {
-        Loaded::Parsed(parsed) => parsed,
+    let (parsed, label) = match load(path, format, out) {
+        Loaded::Parsed(parsed, label, _) => (parsed, label),
         Loaded::Failed(code) => return code,
     };
     let plan = &parsed.plan;
@@ -284,21 +349,22 @@ fn check(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
     render::diagnostics(&name, plan.source.text(), &parsed.diagnostics.0, out);
     render::coverage(plan, &parsed.coverage, out);
     out.push_str(&format!(
-        "planrun: {name}: ok ({}, {} tasks)\n",
-        plan.format.0,
+        "planrun: {name}: ok ({label}, {} tasks)\n",
         plan.tasks.len()
     ));
     OK
 }
 
 fn show(path: &Path, target: Option<&str>, format: Option<&str>, out: &mut String) -> u8 {
-    let parsed = match load(path, format, out) {
-        Loaded::Parsed(parsed) => parsed,
+    let (parsed, label) = match load(path, format, out) {
+        Loaded::Parsed(parsed, label, _) => (parsed, label),
         Loaded::Failed(code) => return code,
     };
     let viewer = Viewer::new(&parsed.plan);
     let Some(target) = target else {
-        view::plan_text(&viewer.plan(), out);
+        let mut whole = viewer.plan();
+        whole.format = label;
+        view::plan_text(&whole, out);
         return OK;
     };
     let (task_id, step) = match target.split_once('/') {
@@ -330,7 +396,7 @@ fn show(path: &Path, target: Option<&str>, format: Option<&str>, out: &mut Strin
 /// repository cannot be used.
 fn run_dry(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
     let parsed = match load(path, format, out) {
-        Loaded::Parsed(parsed) => parsed,
+        Loaded::Parsed(parsed, ..) => parsed,
         Loaded::Failed(code) => return code,
     };
     let plan = &parsed.plan;
