@@ -50,6 +50,10 @@ impl Fixture {
             "core.autocrlf",
             if autocrlf { "true" } else { "false" },
         ]);
+        // No background `git maintenance run --auto` after a commit (detached since git 2.47):
+        // its `.git/objects/maintenance.lock` would show in `snapshot`. `gc.auto` for older git.
+        fixture.git(&["config", "maintenance.auto", "false"]);
+        fixture.git(&["config", "gc.auto", "0"]);
         fixture.git(&["add", "-A"]);
         fixture.git(&["commit", "-q", "-m", "fixture"]);
         if autocrlf {
