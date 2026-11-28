@@ -400,7 +400,7 @@ fn a_timeout_kills_the_whole_tree() {
     let pid_file = f.outside().join("pid");
     let file = pid_file.display().to_string();
     let pwsh = format!(
-        "$p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -PassThru\n\
+        "$p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -NoNewWindow -PassThru\n\
          Set-Content -LiteralPath '{file}' -Value $p.Id\nStart-Sleep 300\n"
     );
     let bash = format!(
@@ -450,7 +450,7 @@ fn end_now_child() {
     };
     let mut s = Session::start(Shell::Pwsh, &config).unwrap_or_else(|e| panic!("{e}"));
     let script = format!(
-        "$p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -PassThru\n\
+        "$p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -NoNewWindow -PassThru\n\
          Set-Content -LiteralPath '{pid_file}' -Value $p.Id\nStart-Sleep 300\n"
     );
     std::thread::spawn(move || {
