@@ -877,7 +877,8 @@ per format. The tables are Rust constants in `crates/planrun-exec/src/policy/hea
 - The local plans' scripts are classified by an ignored test in planrun-cli
   (`local_classes`), whose output stays in the terminal (D16).
 
-Amended by D72 (sed; xtask and repository scripts stay Destructive).
+Amended by D72 (sed; xtask and repository scripts stay Destructive) and D100 (DevReady
+classes from the installed module).
 
 ## D69 `--auto`, and what P4 decides for P5
 
@@ -1560,3 +1561,53 @@ Amends D63.
   sets `XDG_CACHE_HOME` to a directory of the copy, so each test's sessions have their own
   pwsh cache. The Linux CI failures of the run lock (a forked child sharing an `flock`), the
   snapshots (background `git maintenance`) and pwsh were all state shared outside a fixture.
+
+## D100 DevReady classes come from the installed module
+
+Amends D68 (the DevReady bullet) and spec §10 of DevReady's effects contract. planrun keeps no
+DevReady table: it reads `devready-effects.json` from the DevReady module the plan's calls load,
+so a DevReady release needs no step in planrun.
+
+- **Lookup, once per process, only when the plan has a pwsh script.** `PLANRUN_DEVREADY_EFFECTS`
+  set: empty means none, a path is that file. Otherwise one block in a pwsh session (the program
+  `shell::locate` found, `-NoProfile`, a 10 s timeout with the D64 tree kill) prints the
+  `ModuleBase` of `Get-Module -ListAvailable DevReady | Select-Object -First 1`. pwsh resolves a
+  module name by the first `PSModulePath` folder that holds it, not by the highest version
+  (tested in pwsh 7 and 5.1), so this is the module that autoload and `Import-Module DevReady`
+  load. pwsh adds the user's module folder itself, redirected Documents included, so planrun
+  needs no known-folder call (D64 stays the only unsafe code). That module's file is used, or
+  nothing is: another copy's file would describe a module that does not run.
+- **None found** (no pwsh, the probe timed out, no module, no file, unknown `schema`, invalid
+  file): no DevReady entries, so every DevReady call is an unknown command, Destructive. The
+  reason, an invalid file's path and error included, is the source line's `none (…)`. No
+  embedded fallback: without the module the calls cannot run.
+- **Resolution:** DevReady's six rules (its docs/design/effects.md). Switches match only as a bare
+  literal token equal to the full name, ignoring case; unlike pwsh parameters elsewhere (D68),
+  a prefix, `:value`, variable or splat does not match, so every mismatch errs towards
+  Destructive. Unknown fields in a schema-1 file are ignored.
+- **The built-in tables come first.** The file is consulted after the cmdlet, alias and tool
+  tables and after `PWSH_DESTRUCTIVE`, which names the pwsh commands that are Destructive on
+  purpose (`Invoke-Expression`, `Start-Process`, `Invoke-WebRequest`, `Invoke-RestMethod`,
+  `Invoke-Command`, `Add-Type`, `New-Object`, `Import-Module`, `curl`, `wget`, `npx`, `pwsh`,
+  `powershell`, `bash`, `cmd`, `wsl`). So it cannot loosen any command planrun names; it can only
+  class names planrun does not know. Names in the file are unique, an exact duplicate included.
+- **Visible:** the dry run, `run` and `resume` print `DevReady classes: <version> from <path>` or
+  `DevReady classes: none (<why>)`; the TUI shows the version in DRY RUN and the run's console.
+  `check` only parses, so it neither looks the classes up nor shows them. The journal's `run`
+  record keeps the source (`devready`, absent before P10 and for plans without a pwsh script);
+  a resume whose source differs says `DevReady classes changed since the run started`.
+- **Known limit:** a plan that imports the repository's own module (DevReady's plans run
+  `Import-Module ./module/DevReady/DevReady.psd1`) runs that copy while planrun classifies with
+  the installed contract; during a release they can differ by one version: a new function is
+  unknown (Destructive), but a contract tightened in the repository is still classed by the
+  installed, looser one until `devready update`.
+- **Tests never read the machine's module:** unit tests build the table from
+  `tests/fixtures/devready-effects.json` (synthetic); `Fixture::env` sets
+  `PLANRUN_DEVREADY_EFFECTS` for the binary, the sessions and the TUI; the probe's shell test
+  prepends a fake module folder to `PSModulePath`. An ignored local test parses DevReady's
+  generated file from the sibling clone, to catch drift between the two repositories.
+- Gone: `DEVREADY_SAFE`, `DEVREADY_DESTRUCTIVE`, `DEVREADY_VERSION`, the `replace` and
+  `test`/`testfailed` special cases. `brief { … }` needs none: its block is classified like any
+  script block.
+- Behaviour change against the 1.19.1 table: `depsclean -DryRun`, `dprune -DryRun`,
+  `gprune -DryRun`, `jqpath` and `sha256` are Read.
