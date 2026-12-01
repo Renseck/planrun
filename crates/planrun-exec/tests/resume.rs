@@ -17,7 +17,7 @@ use planrun_exec::DoneState;
 use planrun_exec::done::Seen;
 use planrun_exec::journal::{self, End, Journal, Observer, Record, Seam};
 use planrun_exec::lock;
-use planrun_exec::policy::{Policy, PolicyClass};
+use planrun_exec::policy::{DefaultClassifier, Policy, PolicyClass};
 use planrun_exec::runner::preview::{Preview, preview};
 use planrun_exec::runner::resume::{HeadVerdict, analyse};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
@@ -76,6 +76,7 @@ fn config(f: &Fixture, auto: &[PolicyClass]) -> RunConfig {
             timeout: Some(Duration::from_secs(60)),
             temp: f.outside(),
         },
+        devready: Default::default(),
     }
 }
 
@@ -354,7 +355,8 @@ fn preview_of(f: &Fixture, plan: &Plan) -> (Preview, planrun_exec::runner::resum
     let ws = Workspace::open(f.path(), f.env()).unwrap_or_else(|e| panic!("{e}"));
     let lines = journal::read(&f.outside().join("journal.jsonl")).unwrap_or_else(|e| panic!("{e}"));
     let analysis = analyse(&lines).unwrap_or_else(|| panic!("nothing to resume"));
-    let seen = preview(&ws, plan, &analysis).unwrap_or_else(|e| panic!("{e}"));
+    let seen = preview(&ws, plan, &analysis, &DefaultClassifier::default())
+        .unwrap_or_else(|e| panic!("{e}"));
     (seen, analysis)
 }
 

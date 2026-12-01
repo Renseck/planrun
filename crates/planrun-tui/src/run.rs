@@ -15,6 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use planrun_exec::journal::{At, Outcome, Record};
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects};
 use planrun_exec::runner::Finished;
 use planrun_exec::shell::{OutLine, Stream};
 use planrun_exec::ui::{Question, Reply};
@@ -167,6 +168,8 @@ pub struct Run {
     pub frame: u8,
     /// The clock at the last tick, for the running action's elapsed time.
     pub now: u64,
+    /// Classifies the pending actions: the run's own DevReady classes once it started (D100).
+    pub classifier: DefaultClassifier,
 }
 
 /// What the upper right panel shows while a run is on.
@@ -189,13 +192,15 @@ pub enum Follow {
 }
 
 impl Run {
-    /// A run of `parsed` with `assumed`, starting at `now`.
+    /// A run of `parsed` with `assumed`, starting at `now`; its pending actions are classified
+    /// by `classifier` (Inspect's) until the run's own DevReady classes arrive.
     pub fn new(
         path: PathBuf,
         parsed: Arc<Parsed>,
         assumed: Assumed,
         resume: bool,
         now: u64,
+        classifier: DefaultClassifier,
     ) -> Run {
         Run {
             path,
@@ -224,6 +229,7 @@ impl Run {
             ending: false,
             frame: 0,
             now,
+            classifier,
         }
     }
 
@@ -274,9 +280,10 @@ impl Run {
         });
     }
 
-    /// The run started.
-    pub fn started(&mut self) {
+    /// The run started, classifying with `devready`.
+    pub fn started(&mut self, devready: Arc<DevReadyEffects>) {
         self.phase = Phase::Executing;
+        self.classifier = DefaultClassifier::new(devready);
     }
 
     /// The run ended.
@@ -750,12 +757,10 @@ impl Run {
                 }
             }
             None => {
-                let decision = self.assumed.policy().decide(
-                    task,
-                    action,
-                    &plan.source,
-                    &planrun_exec::policy::DefaultClassifier,
-                );
+                let decision =
+                    self.assumed
+                        .policy()
+                        .decide(task, action, &plan.source, &self.classifier);
                 let (tag, tag_color) =
                     if matches!(action.kind, ActionKind::Commit(_)) && self.gate_shut(t) {
                         ("gate shut".to_owned(), Token::Warn)

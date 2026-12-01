@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::BlobId;
 pub use crate::git::Head;
+use crate::policy::EffectsSource;
 use crate::transaction::{PreparedStep, StepRecord, WriteAhead};
 
 /// The schema version every line carries.
@@ -111,6 +112,10 @@ pub enum Record {
         resume: bool,
         /// planrun's version.
         planrun: String,
+        /// Where the DevReady classes came from (D100); absent when the plan has no pwsh
+        /// script, and in journals written before P10.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        devready: Option<EffectsSource>,
     },
     /// A task starts.
     TaskStart {

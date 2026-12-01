@@ -1,0 +1,21 @@
+{
+  "//": "Synthetic, for planrun's tests (decision D100). Not a copy of DevReady's file.",
+  "schema": 1,
+  "devready": "0.0.0-fixture",
+  "functions": {
+    "brief": { "agent": "safe", "effects": "read" },
+    "depsclean": { "agent": "dry-run-only", "effects": "destructive", "preview": "-DryRun" },
+    "dprune": { "agent": "dry-run-only", "effects": "destructive", "preview": "-DryRun", "apply": "-Force" },
+    "gitinfo": { "agent": "safe", "effects": "read" },
+    "gprune": { "agent": "dry-run-only", "effects": "destructive", "preview": "-DryRun" },
+    "jqpath": { "agent": "safe", "effects": "read" },
+    "killport": { "agent": "safe", "effects": "destructive" },
+    "markers": { "agent": "safe", "effects": "read", "returns": "an unknown field, ignored" },
+    "replace": { "agent": "safe", "effects": "modify", "preview": "-DryRun", "apply": "-All" },
+    "rewind": { "agent": "interactive", "effects": "destructive" },
+    "sha256": { "agent": "safe", "effects": "read" },
+    "test": { "agent": "safe", "effects": "build" },
+    "Test-DevReadyPlan": { "agent": "safe", "effects": "read" },
+    "testfailed": { "agent": "safe", "effects": "build" }
+  }
+}

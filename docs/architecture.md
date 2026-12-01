@@ -368,10 +368,20 @@ per shell that recurses into subexpressions, script blocks, command substitution
 expanding here-strings and heredocs. What it cannot take apart with confidence, and every
 command its tables do not know, is **Destructive**.
 
+DevReady's functions are not in those tables (D100): `devready::for_plan` reads
+`devready-effects.json` from the DevReady module pwsh would load (one probe per process, only
+for a plan with a pwsh script; `PLANRUN_DEVREADY_EFFECTS` pins a file, or none when empty), and
+`DefaultClassifier::new` carries it. A call's class follows DevReady's six rules: its preview
+switch makes it Read, its apply switch its `effects` class, neither of them Destructive (it
+would prompt). The file is consulted last, after every command planrun names (the tables
+above and the Destructive-on-purpose list), so it only classes names planrun does not know.
+Without a usable file every DevReady call is unknown. The dry run, `run`, `resume` and the TUI
+name the source; the journal's `run` record keeps it.
+
 | Class | Examples |
 |---|---|
-| Read | `git status`, `diff`, `log`, `show`, `branch` (listing), `rev-parse`; `rg`; `Get-Content`, `Get-ChildItem`, `Select-String`, `Test-Path`, `Sort-Object`, `ConvertFrom-Json`, `Set-Location`; bash `cat`, `ls`, `head`, `grep`, `echo`, `test`; `replace … -DryRun`; DevReady functions whose agent mode is `safe` |
-| Build | `cargo build`/`test`/`check`/`clippy`/`fmt --check`/`doc`; `dotnet build`/`test`/`restore`; `npm ci`/`test`/`run`; `go build`/`test`/`vet`; DevReady `test` |
+| Read | `git status`, `diff`, `log`, `show`, `branch` (listing), `rev-parse`; `rg`; `Get-Content`, `Get-ChildItem`, `Select-String`, `Test-Path`, `Sort-Object`, `ConvertFrom-Json`, `Set-Location`; bash `cat`, `ls`, `head`, `grep`, `echo`, `test`; `replace … -DryRun`; DevReady functions whose effects are `read`, and any with its preview switch |
+| Build | `cargo build`/`test`/`check`/`clippy`/`fmt --check`/`doc`; `dotnet build`/`test`/`restore`; `npm ci`/`test`/`run`; `go build`/`test`/`vet`; DevReady `test`, `testfailed` |
 | Modify | `git add`, `commit`, `apply`, `rm`, `mv`, `switch`, `checkout -b`, `stash`, `reset` (soft, mixed); `cargo fmt`, `fix`, `add`; `npm install`; `dotnet format`; `go mod tidy`; `New-Item`, `Set-Content`, `Add-Content`, `Copy-Item`, `Move-Item`, `Remove-Item` (no `-Recurse`); `mkdir`, `cp`, `mv`, `rm` (no `-r`), `sed -i`; `replace … -All`; a redirection to a relative path |
 | Destructive | `Remove-Item -Recurse`, `rm -r`; `git push`, `fetch`, `pull`, `reset --hard`, `clean`, `restore`, `checkout <name>` or `--`, `switch -f`, `branch -D`, `stash drop`; `git -c` with any key but `color.*`, `advice.*`, `core.quotepath`, `user.name`, `user.email`; `cargo run`/`install`, `dotnet run`, `npx`; `iex`, `Start-Process`, `Invoke-WebRequest`, `curl`; `pwsh -File`, `bash -c`, `cmd /c`, `source`, `eval`; a static or instance .NET call outside a short pure list; a redirection outside the repository; anything unknown |
 

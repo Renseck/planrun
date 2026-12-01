@@ -8,11 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
+use planrun_exec::devready;
 use planrun_exec::discover::Discovery;
 use planrun_exec::journal::{self, End, Line, Record};
 use planrun_exec::lock;
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects};
 use planrun_exec::preflight::{self, DryRun};
 use planrun_exec::runner::resume::analyse;
+use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
 use planrun_parse::{Parsed, Registry, Severity, parse_plan, source};
 
@@ -43,6 +46,16 @@ impl Context {
     /// The journal directory, `<git-dir>/planrun`.
     pub fn journal_dir(&self) -> PathBuf {
         journal::dir(&self.git_dir)
+    }
+
+    /// How a session of a run starts here: at the root, with [`Context::env`], no timeout.
+    pub fn session(&self) -> SessionConfig {
+        SessionConfig {
+            root: self.root.clone(),
+            env: self.env.clone(),
+            timeout: None,
+            temp: std::env::temp_dir(),
+        }
     }
 
     /// The built-in formats with the discovered ones layered on top (D95).
@@ -291,6 +304,8 @@ pub enum Done {
         fingerprint: String,
         /// The report, or why it could not run.
         result: Result<DryRun, String>,
+        /// DevReady's classes for the plan (D100), looked up with the dry run.
+        devready: Arc<DevReadyEffects>,
     },
 }
 
@@ -347,6 +362,7 @@ impl Job {
                     path,
                     fingerprint,
                     result: Err(e),
+                    devready: Arc::default(),
                 })
             }
         }
@@ -383,10 +399,12 @@ impl Job {
                 let result = Workspace::open(&ctx.root, ctx.env.clone())
                     .and_then(|ws| preflight::dry_run(&ws, plan))
                     .map_err(|e| e.to_string());
+                let devready = devready::for_plan(plan, &ctx.session());
                 Done::DryRun {
                     path,
                     fingerprint: plan.source.fingerprint.to_string(),
                     result,
+                    devready,
                 }
             }
         }
@@ -413,7 +431,8 @@ fn preview(
     let lines = journal::read(journal_path).map_err(|e| e.to_string())?;
     let analysis = analyse(&lines).ok_or_else(|| "the journal has no run".to_owned())?;
     let ws = Workspace::open(&ctx.root, ctx.env.clone()).map_err(|e| e.to_string())?;
-    let preview = planrun_exec::runner::preview::preview(&ws, &parsed.plan, &analysis)
+    let classifier = DefaultClassifier::new(devready::for_plan(&parsed.plan, &ctx.session()));
+    let preview = planrun_exec::runner::preview::preview(&ws, &parsed.plan, &analysis, &classifier)
         .map_err(|e| e.to_string())?;
     let untracked = git_out(ctx, &["ls-files", "--others", "--exclude-standard"])
         .lines()

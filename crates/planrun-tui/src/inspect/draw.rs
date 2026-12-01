@@ -1,6 +1,8 @@
 //! Drawing the plan view in Inspect mode: the navigator, ACTION and DRY RUN, and the policy
 //! picker (docs/tui-design.md §6.B). The state it draws lives in the parent module.
 
+use planrun_exec::devready::has_pwsh_script;
+
 use super::*;
 use crate::draw::{Surface, plan_regions};
 
@@ -108,7 +110,8 @@ impl Inspect {
         };
         let decision = self.decision(t, s, a);
         let x = label(buf, y, "class");
-        let (class_text, class_color) = class_line(plan, task, action);
+        let (class_text, class_color) =
+            class_line(plan, task, action, &self.classifier, self.classes_pending);
         Pen::new(buf, x, y, right, g).text(&class_text, fg(class_color));
         y += 1;
         let x = label(buf, y, "policy");
@@ -290,6 +293,9 @@ impl Inspect {
                     pen.cell(&row.what, 34, fg(Token::Fg)).gap(1);
                     pen.text(&row.why, fg(row.why_color));
                 }
+                DryLine::Note(text) => {
+                    Pen::new(buf, inner.x + 1, y, inner.right(), g).text(text, fg(Token::Fg3));
+                }
                 DryLine::Summary(summary) => {
                     let mut pen = Pen::new(buf, inner.x + 1, y, inner.right(), g);
                     for (i, (s, color)) in summary.parts(g).iter().enumerate() {
@@ -404,6 +410,10 @@ impl Inspect {
         if !summary.parts(g).is_empty() {
             lines.push(DryLine::Summary(summary));
         }
+        if has_pwsh_script(plan) {
+            let source = devready_source(self.classifier.devready().source());
+            lines.push(DryLine::Note(format!("DevReady classes: {source}")));
+        }
         lines
     }
 
@@ -476,6 +486,8 @@ enum DryLine {
     Row(DryRow),
     /// The one line for the rest.
     Summary(Summary),
+    /// A plain line after it: where the DevReady classes came from.
+    Note(String),
 }
 
 /// What the summary line counts.
@@ -562,7 +574,7 @@ fn band_counts(lines: &[DryLine], g: Glyphs) -> Vec<(String, Token)> {
             DryLine::Section(title) => group = title,
             DryLine::Row(_) if group == "ERRORS" => errors += 1,
             DryLine::Row(_) if group == "WARNINGS" => warnings += 1,
-            DryLine::Row(_) => {}
+            DryLine::Row(_) | DryLine::Note(_) => {}
             DryLine::Summary(summary) => clean = summary.clean,
         }
     }

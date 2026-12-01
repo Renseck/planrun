@@ -22,10 +22,12 @@ crates/planrun-parse   Markdown → IR: source, document, format, spec, registry
                        patch, check, diagnostic
 crates/planrun-exec    IR → effects: git, workspace, eol, tree, handler, transaction,
                        preflight, finding (P3); shell/ (sessions, kill.rs: the only unsafe
-                       code), expect, policy/ (classifier, decisions) (P4); journal, lock,
+                       code), expect, policy/ (classifier, decisions; devready: DevReady's
+                       classes, P10) (P4); journal, lock,
                        done, ui, runner/ (tasks, scripts, sessions, gate, resume) (P5);
                        lock.live, runner/preview (P6b); discover (P7: format specs, plan
-                       globs, plan names)
+                       globs, plan names); devready (P10: the probe for DevReady's
+                       effects file)
 crates/planrun-cli     the `planrun` binary: check, show (view, render), run (dry_run, run,
                        ui: line prompts), resume, status, update (P6a, D83), tui, list (P7);
                        the `e2e` test feature (e2e.rs)
@@ -74,6 +76,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo test -- --ignored local_corpus      # parses the private real plans, when present
 cargo test -p planrun-cli --test local_classes -- --ignored --nocapture   # their script classes
+cargo test -p planrun-exec --test local_devready_effects -- --ignored --nocapture   # ../DevReady's file
 cargo clippy -p planrun-cli --all-targets --features e2e -- -D warnings
 cargo test -p planrun-cli --features e2e --test run   # the end-to-end runs (D82)
 cargo run -p planrun-cli -- check tests/corpus/synthetic/assay-style.md

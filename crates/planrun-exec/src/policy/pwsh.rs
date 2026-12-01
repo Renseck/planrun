@@ -5,6 +5,7 @@
 //! confidence (an unterminated quote or here-string, an unmatched bracket) is an error, which
 //! makes the whole script Destructive.
 
+use super::devready::DevReadyEffects;
 use super::{Acc, PolicyClass, Word, heads, redirect_target};
 
 #[rustfmt::skip]
@@ -30,13 +31,14 @@ const PURE_METHODS: &[&str] = &[
 
 type Parsed = Result<(), String>;
 
-/// Classifies a pwsh script into `acc`.
-pub(super) fn classify(script: &str, acc: &mut Acc) -> Parsed {
+/// Classifies a pwsh script into `acc`, with DevReady's classes from `devready`.
+pub(super) fn classify(script: &str, acc: &mut Acc, devready: &DevReadyEffects) -> Parsed {
     let chars: Vec<char> = script.chars().collect();
     let mut parser = Parser {
         c: &chars,
         i: 0,
         acc,
+        devready,
     };
     parser.statements(None, false)
 }
@@ -65,6 +67,7 @@ struct Parser<'a> {
     c: &'a [char],
     i: usize,
     acc: &'a mut Acc,
+    devready: &'a DevReadyEffects,
 }
 
 impl Parser<'_> {
@@ -542,7 +545,7 @@ impl Parser<'_> {
             .strip_suffix(".exe")
             .or_else(|| name.strip_suffix(".cmd"))
             .unwrap_or(name);
-        let (class, reason) = heads::pwsh(name, args);
+        let (class, reason) = heads::pwsh(name, args, self.devready);
         self.acc.add(class, reason);
     }
 }

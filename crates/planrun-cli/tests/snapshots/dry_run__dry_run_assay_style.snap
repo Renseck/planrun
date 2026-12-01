@@ -4,6 +4,7 @@ expression: out
 ---
 dry run of ../outside/assay-style.md (assay, 2 tasks): nothing is written, no script runs
 after the first script, commit or Manual step, each result assumes it changed no files
+DevReady classes: 0.0.0-fixture from <devready-effects.json>
 
 P1-T1  the greet module
   L35    write     src/greet.rs             create: ok

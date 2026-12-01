@@ -63,12 +63,14 @@ pub struct AgainPreview {
     pub running: bool,
 }
 
-/// Reads what resuming `analysis` on `plan` in `ws` would find: git and the disk are read,
-/// nothing is written, and no lock is taken.
+/// Reads what resuming `analysis` on `plan` in `ws` would find, classifying scripts as the
+/// resume will (`classifier`): git and the disk are read, nothing is written, and no lock is
+/// taken.
 pub fn preview(
     ws: &Workspace,
     plan: &Plan,
     analysis: &Analysis,
+    classifier: &DefaultClassifier,
 ) -> Result<Preview, WorkspaceError> {
     let git = ws.git();
     let git_dir = git.git_dir()?;
@@ -92,7 +94,7 @@ pub fn preview(
     let mut again_list = Vec::new();
     let mut resume_dirt = Vec::new();
     if let Some(task) = task {
-        again_list = asks_again(plan, task, analysis, &head);
+        again_list = asks_again(plan, task, analysis, &head, classifier);
         let done: Vec<bool> = steps
             .iter()
             .map(|s| s.disk.state != DoneState::NotDone)
@@ -129,6 +131,7 @@ fn asks_again(
     task: &planrun_model::Task,
     analysis: &Analysis,
     head: &HeadVerdict,
+    classifier: &DefaultClassifier,
 ) -> Vec<AgainPreview> {
     let mut found = Vec::new();
     for (at, past) in &analysis.past {
@@ -149,7 +152,7 @@ fn asks_again(
             continue;
         }
         let body = plan.source.resolve(&script.body);
-        let class = DefaultClassifier.explain(script.shell, body).class;
+        let class = classifier.explain(script.shell, body).class;
         if let Again::Asks { running } = again(past, commit, class) {
             found.push(AgainPreview {
                 at: at.clone(),

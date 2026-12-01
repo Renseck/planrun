@@ -2,10 +2,12 @@
 //! the lock, the journal of this plan, the policy, and the runner with the line prompts.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use planrun_exec::devready;
 use planrun_exec::journal::{self, End, Journal, Line, Record};
 use planrun_exec::lock::{self, LockError};
-use planrun_exec::policy::{Policy, PolicyClass};
+use planrun_exec::policy::{DevReadyEffects, Policy, PolicyClass};
 use planrun_exec::runner::resume::{Analysis, analyse};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
 use planrun_exec::shell::{SessionConfig, install_interrupt_handler};
@@ -144,6 +146,16 @@ fn session(ctx: &Context) -> SessionConfig {
     }
 }
 
+/// DevReady's classes for `plan` (D100); their source is printed when the plan has a pwsh
+/// script.
+fn devready_for(plan: &Plan, session: &SessionConfig) -> Arc<DevReadyEffects> {
+    let found = devready::for_plan(plan, session);
+    if devready::has_pwsh_script(plan) {
+        println!("planrun: DevReady classes: {}", found.source());
+    }
+    found
+}
+
 fn open_journal(ctx: &Context, out: &mut String) -> Result<Journal, u8> {
     let mut journal = Journal::open(&ctx.journal).map_err(|e| {
         out.push_str(&format!("planrun: {}: {e}\n", ctx.journal.display()));
@@ -235,13 +247,16 @@ pub fn run(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -> u
         Err(code) => return code,
     };
     install_interrupt_handler();
+    let session = session(&ctx);
+    let devready = devready_for(plan, &session);
     let mut ui = LineUi::new(plan, ctx.ws.root().to_path_buf());
     let config = RunConfig {
         plan_path: ctx.plan_path.clone(),
         policy,
         from,
         to,
-        session: session(&ctx),
+        session,
+        devready,
     };
     let result = Runner::new(plan, &ctx.ws, &mut journal, &mut ui, config).run();
     finished(&name, result, out)
@@ -290,13 +305,25 @@ pub fn resume(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -
         Err(code) => return code,
     };
     install_interrupt_handler();
+    let session = session(&ctx);
+    let devready = devready_for(plan, &session);
+    if let Some(recorded) = &analysis.run.devready
+        && recorded != devready.source()
+        && devready::has_pwsh_script(plan)
+    {
+        println!(
+            "planrun: DevReady classes changed since the run started: {recorded} → {}",
+            devready.source()
+        );
+    }
     let mut ui = LineUi::new(plan, ctx.ws.root().to_path_buf());
     let config = RunConfig {
         plan_path: ctx.plan_path.clone(),
         policy,
         from,
         to,
-        session: session(&ctx),
+        session,
+        devready,
     };
     let result = Runner::new(plan, &ctx.ws, &mut journal, &mut ui, config).resume(&analysis);
     finished(&name, result, out)

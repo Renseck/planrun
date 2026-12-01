@@ -7,12 +7,15 @@
 
 mod bash;
 mod decide;
+mod devready;
 mod heads;
 mod pwsh;
 mod sed;
 
 pub use decide::{Decision, Policy, PolicyError, Skip};
-pub use heads::DEVREADY_VERSION;
+pub use devready::{DevReadyEffects, EffectsError, EffectsSource};
+
+use std::sync::Arc;
 
 use planrun_model::Shell;
 
@@ -47,16 +50,29 @@ pub struct Classification {
     pub reasons: Vec<String>,
 }
 
-/// The built-in classifier (D68), with the tables of `heads.rs`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DefaultClassifier;
+/// The built-in classifier (D68), with the tables of `heads.rs` and DevReady's classes (D100).
+/// `Default` has no DevReady classes, so every DevReady call is Destructive.
+#[derive(Debug, Clone, Default)]
+pub struct DefaultClassifier {
+    devready: Arc<DevReadyEffects>,
+}
 
 impl DefaultClassifier {
+    /// The classifier with DevReady's classes from `devready`.
+    pub fn new(devready: Arc<DevReadyEffects>) -> DefaultClassifier {
+        DefaultClassifier { devready }
+    }
+
+    /// The DevReady classes it uses.
+    pub fn devready(&self) -> &DevReadyEffects {
+        &self.devready
+    }
+
     /// The class of `script` and why.
     pub fn explain(&self, shell: Shell, script: &str) -> Classification {
         let mut acc = Acc::default();
         let parsed = match shell {
-            Shell::Pwsh => pwsh::classify(script, &mut acc),
+            Shell::Pwsh => pwsh::classify(script, &mut acc, &self.devready),
             Shell::Bash => bash::classify(script, &mut acc),
         };
         if let Err(why) = parsed {

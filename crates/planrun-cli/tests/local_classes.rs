@@ -2,12 +2,15 @@
 //! decision D16). Ignored by default: `cargo test -p planrun-cli --test local_classes --
 //! --ignored --nocapture`. It prints, per plan and in total, how many scripts and commits fall
 //! in each class, and which reasons made scripts Destructive. Nothing it prints goes into a
-//! committed file or snapshot.
+//! committed file or snapshot. DevReady's classes come from the installed module, as in a run
+//! (D100), unless `PLANRUN_DEVREADY_EFFECTS` pins a file; the first line says which.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use planrun_exec::devready;
 use planrun_exec::policy::{DefaultClassifier, PolicyClass};
+use planrun_exec::shell::SessionConfig;
 use planrun_model::ActionKind;
 use planrun_parse::{Registry, parse_plan};
 
@@ -22,6 +25,14 @@ fn local_classes() {
         .filter(|p| p.extension().is_some_and(|x| x == "md") && !p.ends_with("README.md"))
         .collect();
     paths.sort();
+    let config = SessionConfig {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        env: Vec::new(),
+        timeout: None,
+        temp: std::env::temp_dir(),
+    };
+    let classifier = DefaultClassifier::new(devready::installed(&config));
+    println!("DevReady classes: {}", classifier.devready().source());
     let mut total: BTreeMap<PolicyClass, usize> = BTreeMap::new();
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
     for path in &paths {
@@ -41,7 +52,7 @@ fn local_classes() {
                 _ => None,
             });
         for script in scripts {
-            let found = DefaultClassifier.explain(script.shell, plan.text(&script.body));
+            let found = classifier.explain(script.shell, plan.text(&script.body));
             *counts.entry(found.class).or_default() += 1;
             *total.entry(found.class).or_default() += 1;
             for reason in found.reasons {

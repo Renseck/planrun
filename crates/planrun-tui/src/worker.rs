@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
+use planrun_exec::devready;
 use planrun_exec::journal::{self, Journal, Observer, Record, Seam};
 use planrun_exec::lock;
-use planrun_exec::policy::{Policy, PolicyClass};
-use planrun_exec::runner::resume::analyse;
+use planrun_exec::policy::{DevReadyEffects, Policy, PolicyClass};
+use planrun_exec::runner::resume::{Analysis, analyse};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
 use planrun_exec::shell::{OutLine, SessionConfig};
 use planrun_exec::ui::{Position, Question, Reply, Ui};
@@ -20,6 +21,7 @@ use planrun_exec::workspace::Workspace;
 use planrun_parse::Parsed;
 
 use crate::app::Msg;
+use crate::inspect::devready_source;
 use crate::jobs::Context;
 
 /// Builds an extra journal observer on the worker thread (the tests' crash seam, D93).
@@ -45,8 +47,9 @@ pub struct RunRequest {
 
 /// What the worker tells the render thread.
 pub enum RunMsg {
-    /// The run took the lock and opened its journal.
-    Started,
+    /// The run took the lock and opened its journal; it classifies with these DevReady classes
+    /// (D100).
+    Started(Arc<DevReadyEffects>),
     /// A journal record was appended.
     Record(Record),
     /// A step's commit wrote its n-th path.
@@ -162,19 +165,24 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         journal.observe(factory());
     }
     let policy = Policy::new(&request.auto, request.expected).map_err(|e| e.to_string())?;
+    let session = SessionConfig {
+        root: ws.root().to_path_buf(),
+        ..ctx.session()
+    };
+    let devready = devready::for_plan(&request.parsed.plan, &session);
+    let notes = devready_notes(&request.parsed.plan, &devready, analysis.as_ref());
     let config = RunConfig {
         plan_path,
         policy,
         from: request.from,
         to: None,
-        session: SessionConfig {
-            root: ws.root().to_path_buf(),
-            env: ctx.env.clone(),
-            timeout: None,
-            temp: std::env::temp_dir(),
-        },
+        session,
+        devready,
     };
-    let _ = tx.send(Msg::Run(RunMsg::Started));
+    let _ = tx.send(Msg::Run(RunMsg::Started(config.devready.clone())));
+    for note in notes {
+        let _ = tx.send(Msg::Run(RunMsg::Status(note)));
+    }
     let mut ui = ChannelUi { tx };
     let plan = &request.parsed.plan;
     let mut runner = Runner::new(plan, &ws, &mut journal, &mut ui, config);
@@ -183,6 +191,30 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         None => runner.run(),
     };
     finished.map_err(|e| e.to_string())
+}
+
+/// The console's lines about DevReady's classes (D100): where they came from, and whether a
+/// resumed run started with others. None when the plan has no pwsh script.
+fn devready_notes(
+    plan: &planrun_model::Plan,
+    devready: &DevReadyEffects,
+    analysis: Option<&Analysis>,
+) -> Vec<String> {
+    if !devready::has_pwsh_script(plan) {
+        return Vec::new();
+    }
+    let now = devready.source();
+    let mut notes = vec![format!("DevReady classes: {}", devready_source(now))];
+    if let Some(was) = analysis.and_then(|a| a.run.devready.as_ref())
+        && was != now
+    {
+        notes.push(format!(
+            "DevReady classes changed since the run started: {} → {}",
+            devready_source(was),
+            devready_source(now)
+        ));
+    }
+    notes
 }
 
 /// The TUI's observer: every record and write, forwarded.

@@ -2,8 +2,9 @@
 //! planrun-exec and planrun-cli (included with `#[path]`; D2 keeps the workspace at four
 //! crates). Never inside this repository: the copy lives under the OS temp directory, and every
 //! git call gets an environment that keeps the user's configuration out (no system config, an
-//! empty global config, a ceiling above the copy) and a cache directory of its own for the
-//! shells (`XDG_CACHE_HOME`).
+//! empty global config, a ceiling above the copy), a cache directory of its own for the shells
+//! (`XDG_CACHE_HOME`), and the synthetic DevReady effects file (`PLANRUN_DEVREADY_EFFECTS`,
+//! D100), so no test reads the machine's DevReady module.
 
 #![allow(dead_code)]
 
@@ -15,6 +16,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+/// The synthetic DevReady effects file every fixture's planrun reads (D100), as the path the
+/// output shows.
+pub fn devready_effects() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/devready-effects.json")
+}
 
 /// A fixture copy: `<temp>/planrun-test-<pid>-<nanos>-<n>/repo`, with the empty global config
 /// next to it. Removed on drop.
@@ -93,6 +100,10 @@ impl Fixture {
             (
                 OsString::from("XDG_CACHE_HOME"),
                 self.base.join("cache").into_os_string(),
+            ),
+            (
+                OsString::from("PLANRUN_DEVREADY_EFFECTS"),
+                devready_effects().into_os_string(),
             ),
             var("GIT_AUTHOR_NAME", "planrun test"),
             var("GIT_AUTHOR_EMAIL", "test@planrun.invalid"),

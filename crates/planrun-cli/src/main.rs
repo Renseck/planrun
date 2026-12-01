@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use planrun_exec::devready;
 use planrun_exec::discover::{self, Discovery};
+use planrun_exec::policy::DefaultClassifier;
 use planrun_exec::preflight;
+use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
 use planrun_parse::{Diagnostics, Parsed, Registry, parse_plan, source};
 
@@ -409,15 +412,28 @@ fn run_dry(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
             return USAGE;
         }
     };
-    let report = Workspace::open(&here, Vec::new()).and_then(|ws| preflight::dry_run(&ws, plan));
-    let report = match report {
+    let ws = match Workspace::open(&here, Vec::new()) {
+        Ok(ws) => ws,
+        Err(e) => {
+            out.push_str(&format!("planrun: {e}\n"));
+            return USAGE;
+        }
+    };
+    let report = match preflight::dry_run(&ws, plan) {
         Ok(report) => report,
         Err(e) => {
             out.push_str(&format!("planrun: {e}\n"));
             return USAGE;
         }
     };
-    dry_run::report(plan, &report, out);
+    let session = SessionConfig {
+        root: ws.root().to_path_buf(),
+        env: Vec::new(),
+        timeout: None,
+        temp: std::env::temp_dir(),
+    };
+    let classifier = DefaultClassifier::new(devready::for_plan(plan, &session));
+    dry_run::report(plan, &report, &classifier, out);
     if report.has_errors() {
         let errors = report.findings().filter(|f| f.is_error()).count();
         out.push_str(&format!(

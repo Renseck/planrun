@@ -191,6 +191,7 @@ impl Session {
             status => Err(ShellError::Start {
                 shell: name,
                 reason: format!("the prologue gave {status:?} with output {output:?}"),
+                status,
             }),
         }
     }

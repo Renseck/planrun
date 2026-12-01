@@ -29,7 +29,10 @@
 //! - [`ui`]: the [`Ui`] trait and its questions (D15, D74).
 //! - [`discover`]: what the repository and the user's config directory hold for planrun: format
 //!   specs, the plan globs (P7, D96).
+//! - [`devready`]: where DevReady's effects file is, for the classifier's DevReady classes
+//!   (P10, D100).
 
+pub mod devready;
 pub mod discover;
 pub mod done;
 pub mod eol;
