@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use planrun_model::Shell;
+use planrun_model::{ActionKind, Plan, Shell};
 
 use crate::ShellSession;
 use crate::policy::DevReadyEffects;
@@ -56,6 +56,28 @@ impl Probed {
             .find(|l| !l.is_empty())
             .map_or(Probed::NotInstalled, |l| Probed::Base(PathBuf::from(l)))
     }
+}
+
+/// Whether `plan` has a pwsh script or commit: only then are DevReady's classes looked up and
+/// shown.
+pub fn has_pwsh_script(plan: &Plan) -> bool {
+    plan.tasks
+        .iter()
+        .flat_map(|t| &t.steps)
+        .flat_map(|s| &s.actions)
+        .any(|a| match &a.kind {
+            ActionKind::RunScript(s) | ActionKind::Commit(s) => s.shell == Shell::Pwsh,
+            _ => false,
+        })
+}
+
+/// The DevReady classes `plan` needs: [`installed`] when it has a pwsh script, else none (no
+/// probe).
+pub fn for_plan(plan: &Plan, config: &SessionConfig) -> Arc<DevReadyEffects> {
+    if !has_pwsh_script(plan) {
+        return Arc::new(DevReadyEffects::missing("no pwsh scripts"));
+    }
+    installed(config)
 }
 
 /// The DevReady classes for sessions like `config`'s, looked up on the first call of the process

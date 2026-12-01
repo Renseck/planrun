@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
+use planrun_exec::devready;
 use planrun_exec::journal::{self, Journal, Observer, Record, Seam};
 use planrun_exec::lock;
 use planrun_exec::policy::{Policy, PolicyClass};
@@ -162,17 +163,18 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         journal.observe(factory());
     }
     let policy = Policy::new(&request.auto, request.expected).map_err(|e| e.to_string())?;
+    let session = SessionConfig {
+        root: ws.root().to_path_buf(),
+        ..ctx.session()
+    };
+    let devready = devready::for_plan(&request.parsed.plan, &session);
     let config = RunConfig {
         plan_path,
         policy,
         from: request.from,
         to: None,
-        session: SessionConfig {
-            root: ws.root().to_path_buf(),
-            env: ctx.env.clone(),
-            timeout: None,
-            temp: std::env::temp_dir(),
-        },
+        session,
+        devready,
     };
     let _ = tx.send(Msg::Run(RunMsg::Started));
     let mut ui = ChannelUi { tx };

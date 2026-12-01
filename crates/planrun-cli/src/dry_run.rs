@@ -1,7 +1,9 @@
 //! `planrun run --dry-run` (docs/architecture.md §7, decision D55): one line per action with its
 //! outcome, a summary, then every finding with its source context. A script or commit shows its
-//! class and what the default policy would do with it (D68, D69).
+//! class and what the default policy would do with it (D68, D69), with DevReady's classes from
+//! the installed module (D100).
 
+use planrun_exec::devready::has_pwsh_script;
 use planrun_exec::finding::{Finding, Severity as ExecSeverity};
 use planrun_exec::policy::{Decision, DefaultClassifier, Policy, Skip};
 use planrun_exec::preflight::{DryRun, Outcome};
@@ -22,8 +24,8 @@ struct Counts {
     waits: usize,
 }
 
-/// The report of `run`, rendered into `out`.
-pub fn report(plan: &Plan, run: &DryRun, out: &mut String) {
+/// The report of `run`, rendered into `out`; scripts are classified by `classifier`.
+pub fn report(plan: &Plan, run: &DryRun, classifier: &DefaultClassifier, out: &mut String) {
     let name = plan.source.name.to_string();
     out.push_str(&format!(
         "dry run of {name} ({}, {} tasks): nothing is written, no script runs\n",
@@ -33,6 +35,12 @@ pub fn report(plan: &Plan, run: &DryRun, out: &mut String) {
     out.push_str(
         "after the first script, commit or Manual step, each result assumes it changed no files\n",
     );
+    if has_pwsh_script(plan) {
+        out.push_str(&format!(
+            "DevReady classes: {}\n",
+            classifier.devready().source()
+        ));
+    }
     for path in &run.attribute_writes {
         out.push_str(&format!(
             "note: the plan writes `{path}`; the dry run reads attributes from the disk as they are\n"
@@ -50,7 +58,7 @@ pub fn report(plan: &Plan, run: &DryRun, out: &mut String) {
             ));
         }
         for a in &task.actions {
-            if let Some(line) = action_line(plan, t, a, &mut counts) {
+            if let Some(line) = action_line(plan, t, a, classifier, &mut counts) {
                 out.push_str(&line);
             }
         }
@@ -78,6 +86,7 @@ fn action_line(
     plan: &Plan,
     task: &Task,
     a: &planrun_exec::preflight::ActionReport,
+    classifier: &DefaultClassifier,
     counts: &mut Counts,
 ) -> Option<String> {
     let (what, path) = describe(&a.action.kind);
@@ -101,12 +110,7 @@ fn action_line(
         }
         Outcome::NotRun => {
             counts.not_run += 1;
-            let decision = Policy::default().decide(
-                task,
-                &a.action,
-                &plan.source,
-                &DefaultClassifier::default(),
-            );
+            let decision = Policy::default().decide(task, &a.action, &plan.source, classifier);
             format!("not run; {}", decided(decision))
         }
         Outcome::NotChecked => {

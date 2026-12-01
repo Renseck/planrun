@@ -193,3 +193,43 @@ fn every_observer_sees_every_seam_in_the_order_they_were_added() {
     );
     let _ = fs::remove_dir_all(dir);
 }
+
+fn run_record(devready: Option<EffectsSource>) -> Record {
+    Record::Run {
+        plan: "p.md".to_owned(),
+        fingerprint: "f".to_owned(),
+        format: "assay".to_owned(),
+        root: "/r".to_owned(),
+        head: head(),
+        auto: Vec::new(),
+        run_expected_failures: false,
+        from: None,
+        to: None,
+        resume: false,
+        planrun: "0.0.0".to_owned(),
+        devready,
+    }
+}
+
+/// D100: the run record's DevReady source is optional, so journals written before P10 read.
+#[test]
+fn the_run_records_devready_source_is_optional() {
+    let without = serde_json::to_string(&run_record(None)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!without.contains("devready"), "{without}");
+    let back: Record = serde_json::from_str(&without).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back, run_record(None));
+    let found = EffectsSource::Found {
+        version: "1.20.1".to_owned(),
+        path: "C:/m/devready-effects.json".to_owned(),
+    };
+    let with =
+        serde_json::to_string(&run_record(Some(found.clone()))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        with.contains(
+            r#""devready":{"found":{"version":"1.20.1","path":"C:/m/devready-effects.json"}}"#
+        ),
+        "{with}"
+    );
+    let back: Record = serde_json::from_str(&with).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back, run_record(Some(found)));
+}

@@ -16,13 +16,15 @@ mod task;
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use planrun_model::{Action, ActionKind, Plan, Task};
 
+use crate::devready::has_pwsh_script;
 use crate::git::{GitError, Head};
 use crate::handler::{HandlerSet, file_path};
 use crate::journal::{At, End, Journal, Record};
-use crate::policy::{DefaultClassifier, Policy, PolicyClass};
+use crate::policy::{DefaultClassifier, DevReadyEffects, Policy, PolicyClass};
 use crate::shell::{SessionConfig, ShellError};
 use crate::ui::{Choice, Position, Question, QuestionKind, Reply, Ui};
 use crate::workspace::{Workspace, WorkspaceError};
@@ -42,6 +44,8 @@ pub struct RunConfig {
     pub to: Option<usize>,
     /// How sessions start (root, environment, timeout, temp directory).
     pub session: SessionConfig,
+    /// DevReady's classes (D100), from [`crate::devready::for_plan`].
+    pub devready: Arc<DevReadyEffects>,
 }
 
 /// How a run ended.
@@ -107,13 +111,14 @@ impl<'r> Runner<'r> {
         config: RunConfig,
     ) -> Runner<'r> {
         let sessions = Sessions::new(config.session.clone());
+        let devready = config.devready.clone();
         Runner {
             plan,
             ws,
             journal,
             ui,
             config,
-            classifier: DefaultClassifier::default(),
+            classifier: DefaultClassifier::new(devready),
             handlers: HandlerSet::files(),
             sessions,
             notice: None,
@@ -175,6 +180,7 @@ impl<'r> Runner<'r> {
                 .map(|i| self.plan.tasks[i].id.raw.to_string()),
             resume,
             planrun: env!("CARGO_PKG_VERSION").to_owned(),
+            devready: has_pwsh_script(self.plan).then(|| self.config.devready.source().clone()),
         };
         self.append(record)
     }

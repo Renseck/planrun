@@ -52,6 +52,8 @@ fn planrun_dry_run(f: &Fixture) -> (i32, String) {
         .unwrap_or_else(|e| panic!("{e}"));
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let effects = fixture::devready_effects().display().to_string();
+    let text = text.replace(&effects, "<devready-effects.json>");
     (output.status.code().unwrap_or(-1), text)
 }
 
@@ -191,4 +193,50 @@ fn a_real_run_without_a_terminal_stops_at_its_first_question() {
         .output()
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(missing.status.code(), Some(2));
+}
+
+/// The run names its DevReady classes and journals them (D100); a resume with other classes
+/// says so.
+#[test]
+fn a_resume_says_when_the_devready_classes_changed() {
+    let f = Fixture::greeter(false);
+    let plan = f.outside().join(PLAN);
+    std::fs::write(&plan, plan_text()).unwrap_or_else(|e| panic!("{e}"));
+    let planrun = |verb: &str, effects: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+            .args([verb, "../outside/assay-style.md"])
+            .current_dir(f.path())
+            .envs(f.env())
+            .env("PLANRUN_DEVREADY_EFFECTS", effects)
+            .env("CARGO_TARGET_DIR", f.outside().join("target"))
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let first = fixture::devready_effects();
+    let out = planrun("run", &first);
+    let line = format!(
+        "planrun: DevReady classes: 0.0.0-fixture from {}\n",
+        first.display()
+    );
+    assert!(out.contains(&line), "{out}");
+    let journal = f.path().join(".git/planrun/assay-style.jsonl");
+    let journal = std::fs::read_to_string(&journal).unwrap_or_else(|e| panic!("{e}"));
+    let run = journal.lines().next().unwrap_or_default();
+    assert!(
+        run.contains("\"devready\":{\"found\":{\"version\":\"0.0.0-fixture\""),
+        "{run}"
+    );
+    let text = std::fs::read_to_string(&first).unwrap_or_else(|e| panic!("{e}"));
+    let second = f.outside().join("other-effects.json");
+    let other = text.replace("0.0.0-fixture", "0.0.1-other");
+    std::fs::write(&second, other).unwrap_or_else(|e| panic!("{e}"));
+    let out = planrun("resume", &second);
+    let changed = format!(
+        "planrun: DevReady classes changed since the run started: 0.0.0-fixture from {} → \
+         0.0.1-other from {}\n",
+        first.display(),
+        second.display()
+    );
+    assert!(out.contains(&changed), "{out}");
 }

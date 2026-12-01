@@ -97,6 +97,7 @@ fn run(
             timeout: Some(Duration::from_secs(60)),
             temp: f.outside(),
         },
+        devready: Default::default(),
     };
     let finished = Runner::new(plan, &ws, &mut journal, &mut ui, config)
         .run()

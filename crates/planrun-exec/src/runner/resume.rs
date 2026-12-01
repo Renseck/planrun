@@ -22,7 +22,7 @@ use crate::DoneState;
 use crate::done::{Seen, remove_temps, restorable, restore_step, step_state};
 use crate::git::{GitError, Head};
 use crate::journal::{At, End, Line, Outcome, PathBlob, Record};
-use crate::policy::PolicyClass;
+use crate::policy::{EffectsSource, PolicyClass};
 use crate::preflight::Resumed;
 use crate::transaction::StepRecord;
 use crate::ui::{Choice, Question, QuestionKind, YES_OR_QUIT};
@@ -43,6 +43,8 @@ pub struct RunInfo {
     pub from: Option<String>,
     /// `--to`.
     pub to: Option<String>,
+    /// Where the DevReady classes came from, when the run recorded it (D100).
+    pub devready: Option<EffectsSource>,
 }
 
 /// What became of an action, as journaled.
@@ -248,6 +250,7 @@ pub fn analyse(lines: &[Line]) -> Option<Analysis> {
             from,
             to,
             resume,
+            devready,
             ..
         } = record
             && !resume
@@ -260,6 +263,7 @@ pub fn analyse(lines: &[Line]) -> Option<Analysis> {
                     run_expected_failures: *run_expected_failures,
                     from: from.clone(),
                     to: to.clone(),
+                    devready: devready.clone(),
                 },
                 done: Vec::new(),
                 interrupted: None,
