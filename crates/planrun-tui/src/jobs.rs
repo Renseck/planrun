@@ -12,7 +12,7 @@ use planrun_exec::devready;
 use planrun_exec::discover::Discovery;
 use planrun_exec::journal::{self, End, Line, Record};
 use planrun_exec::lock;
-use planrun_exec::policy::DefaultClassifier;
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects};
 use planrun_exec::preflight::{self, DryRun};
 use planrun_exec::runner::resume::analyse;
 use planrun_exec::shell::SessionConfig;
@@ -304,6 +304,8 @@ pub enum Done {
         fingerprint: String,
         /// The report, or why it could not run.
         result: Result<DryRun, String>,
+        /// DevReady's classes for the plan (D100), looked up with the dry run.
+        devready: Arc<DevReadyEffects>,
     },
 }
 
@@ -360,6 +362,7 @@ impl Job {
                     path,
                     fingerprint,
                     result: Err(e),
+                    devready: Arc::default(),
                 })
             }
         }
@@ -396,10 +399,12 @@ impl Job {
                 let result = Workspace::open(&ctx.root, ctx.env.clone())
                     .and_then(|ws| preflight::dry_run(&ws, plan))
                     .map_err(|e| e.to_string());
+                let devready = devready::for_plan(plan, &ctx.session());
                 Done::DryRun {
                     path,
                     fingerprint: plan.source.fingerprint.to_string(),
                     result,
+                    devready,
                 }
             }
         }

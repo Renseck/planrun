@@ -9,6 +9,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use planrun_exec::policy::DefaultClassifier;
+
 use crate::chrome::{self, MIN, Nav};
 use crate::draw::fill;
 use crate::glyph::{Glyph, Glyphs};
@@ -246,6 +248,7 @@ impl App {
                 path,
                 fingerprint,
                 result,
+                devready,
             } => {
                 let Some(inspect) = self.inspect.as_mut() else {
                     return Vec::new();
@@ -255,6 +258,8 @@ impl App {
                         Ok(dry) => Bg::Current(dry),
                         Err(e) => Bg::Failed(e),
                     };
+                    inspect.classifier = DefaultClassifier::new(devready);
+                    inspect.classes_pending = false;
                 }
                 Vec::new()
             }
@@ -303,7 +308,7 @@ impl App {
             return Vec::new();
         };
         match msg {
-            RunMsg::Started => run.started(),
+            RunMsg::Started(devready) => run.started(devready),
             RunMsg::Record(record) => {
                 if let Follow::Changes(task, paths) = run.record(now, &record) {
                     return vec![Effect::Job(Job::Changes { task, paths })];
@@ -483,6 +488,7 @@ impl App {
             assumed.clone(),
             true,
             self.now(),
+            DefaultClassifier::default(),
         ));
         self.view = View::Plan;
         vec![Effect::Run(RunRequest {
@@ -767,12 +773,14 @@ impl App {
         let path = inspect.path.clone();
         let parsed = inspect.parsed.clone();
         let assumed = inspect.assumed.clone();
+        let classifier = inspect.classifier.clone();
         self.run = Some(Run::new(
             path.clone(),
             parsed.clone(),
             assumed.clone(),
             false,
             self.now(),
+            classifier,
         ));
         self.view = View::Plan;
         vec![Effect::Run(RunRequest {

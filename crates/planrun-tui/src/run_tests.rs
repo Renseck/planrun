@@ -16,6 +16,7 @@ fn run() -> Run {
         Assumed::default(),
         false,
         0,
+        DefaultClassifier::default(),
     )
 }
 

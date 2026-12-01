@@ -39,6 +39,7 @@ fn below_the_minimum_an_open_dock_is_drawn_alone_and_answers() {
         Assumed::default(),
         false,
         0,
+        DefaultClassifier::default(),
     );
     let (tx, rx) = channel();
     run.ask(

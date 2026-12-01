@@ -108,6 +108,14 @@ fn the_assay_plan_runs_to_two_commits_through_the_dock() {
         other => panic!("{other:?}"),
     }
     assert_eq!(run.tasks_done.len(), 2);
+    let devready = run
+        .console
+        .iter()
+        .any(|l| l.text == "DevReady classes: 0.0.0-fixture");
+    assert!(
+        devready,
+        "the console does not name the DevReady classes (D100)"
+    );
     let log = setup.fixture.git(&["log", "--format=%s"]);
     assert_eq!(log.lines().count(), 3, "{log}");
     assert_eq!(

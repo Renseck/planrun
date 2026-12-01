@@ -12,9 +12,9 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use planrun_exec::finding::{Finding, Severity};
-use planrun_exec::policy::{Decision, DefaultClassifier, Policy, PolicyClass};
+use planrun_exec::policy::{Decision, DefaultClassifier, EffectsSource, Policy, PolicyClass};
 use planrun_exec::preflight::{ActionReport, DryRun, Outcome};
-use planrun_model::{Action, ActionKind, PathOrigin, Plan};
+use planrun_model::{Action, ActionKind, PathOrigin, Plan, Shell};
 use planrun_parse::Parsed;
 
 use crate::diff::{self, FileDiff};
@@ -139,6 +139,10 @@ pub struct Inspect {
     pub dry_top: usize,
     /// The policy picker is open.
     pub picking: bool,
+    /// Classifies the plan's scripts: no DevReady classes until the dry run brings them (D100).
+    pub classifier: DefaultClassifier,
+    /// The dry run has not brought DevReady's classes yet: ACTION says so for a pwsh script.
+    pub classes_pending: bool,
 }
 
 impl Inspect {
@@ -154,6 +158,8 @@ impl Inspect {
             action_top: 0,
             dry_top: 0,
             picking: false,
+            classifier: DefaultClassifier::default(),
+            classes_pending: true,
         }
     }
 
@@ -250,7 +256,7 @@ impl Inspect {
             task,
             &task.steps[s].actions[a],
             &plan.source,
-            &DefaultClassifier::default(),
+            &self.classifier,
         )
     }
 
@@ -463,10 +469,20 @@ fn kind_name(action: &Action) -> &'static str {
     }
 }
 
-fn class_line(plan: &Plan, task: &planrun_model::Task, action: &Action) -> (String, Token) {
+fn class_line(
+    plan: &Plan,
+    task: &planrun_model::Task,
+    action: &Action,
+    classifier: &DefaultClassifier,
+    pending: bool,
+) -> (String, Token) {
     match &action.kind {
+        ActionKind::RunScript(s) | ActionKind::Commit(s) if pending && s.shell == Shell::Pwsh => (
+            "class pending: DevReady's classes are being looked up".into(),
+            Token::Fg3,
+        ),
         ActionKind::RunScript(s) | ActionKind::Commit(s) => {
-            let c = DefaultClassifier::default().explain(s.shell, plan.text(&s.body));
+            let c = classifier.explain(s.shell, plan.text(&s.body));
             let color = if c.class == PolicyClass::Destructive {
                 Token::Err
             } else {
@@ -562,5 +578,14 @@ fn crumb_label(plan: &Plan, action: &Action) -> String {
     match &action.kind {
         ActionKind::RunScript(_) => label.split_whitespace().next().unwrap_or("").to_owned(),
         _ => crate::text::fit(&label, 24, "…"),
+    }
+}
+
+/// Where DevReady's classes came from, as the TUI shows it: the version, or why there are none
+/// (the CLI also names the file; D100).
+pub fn devready_source(source: &EffectsSource) -> String {
+    match source {
+        EffectsSource::Found { version, .. } => version.clone(),
+        missing => missing.to_string(),
     }
 }
