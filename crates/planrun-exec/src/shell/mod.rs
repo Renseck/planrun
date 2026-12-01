@@ -134,6 +134,8 @@ pub enum ShellError {
         shell: &'static str,
         /// What went wrong.
         reason: String,
+        /// How the prologue ended (`TimedOut` when it ran past the session's timeout).
+        status: RunStatus,
     },
     /// Spawning, the run directory, or the process tree failed.
     #[error(transparent)]
