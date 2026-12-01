@@ -754,7 +754,7 @@ impl Run {
                     task,
                     action,
                     &plan.source,
-                    &planrun_exec::policy::DefaultClassifier,
+                    &planrun_exec::policy::DefaultClassifier::default(),
                 );
                 let (tag, tag_color) =
                     if matches!(action.kind, ActionKind::Commit(_)) && self.gate_shut(t) {

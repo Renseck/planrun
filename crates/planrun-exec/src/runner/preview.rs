@@ -149,7 +149,9 @@ fn asks_again(
             continue;
         }
         let body = plan.source.resolve(&script.body);
-        let class = DefaultClassifier.explain(script.shell, body).class;
+        let class = DefaultClassifier::default()
+            .explain(script.shell, body)
+            .class;
         if let Again::Asks { running } = again(past, commit, class) {
             found.push(AgainPreview {
                 at: at.clone(),

@@ -144,7 +144,7 @@ mod tests {
 
     use super::*;
     use crate::ir::Ir;
-    use crate::policy::DefaultClassifier;
+    use crate::policy::devready::fixture;
 
     fn expecting(mut action: Action, exit: ExitExpect, intent: ScriptIntent) -> Action {
         if let ActionKind::RunScript(script) | ActionKind::Commit(script) = &mut action.kind {
@@ -202,7 +202,7 @@ mod tests {
         let task = ir.task("P1-T1", manifest, vec![]);
         let source = ir.source();
         for (action, policy, expected) in rows {
-            let got = policy.decide(&task, &action, &source, &DefaultClassifier);
+            let got = policy.decide(&task, &action, &source, &fixture());
             assert_eq!(got, expected, "{:?}", source.slice(action.span));
         }
     }

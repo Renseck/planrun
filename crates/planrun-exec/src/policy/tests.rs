@@ -1,14 +1,22 @@
-//! The classifier's tables, row by row: one test per shell, and one for what the splitter
-//! refuses.
+//! The classifier's tables, row by row: one test per shell, one for what the splitter
+//! refuses, and DevReady's rules (D100) against the synthetic fixture file.
+
+use std::path::Path;
+use std::sync::Arc;
 
 use planrun_model::Shell;
 
 use super::PolicyClass::{Build, Destructive, Modify, Read};
-use super::{DefaultClassifier, PolicyClass};
+use super::devready::fixture;
+use super::{DefaultClassifier, DevReadyEffects, PolicyClass};
 
 fn check(shell: Shell, rows: &[(&str, PolicyClass)]) {
+    check_with(&fixture(), shell, rows);
+}
+
+fn check_with(classifier: &DefaultClassifier, shell: Shell, rows: &[(&str, PolicyClass)]) {
     for (script, class) in rows {
-        let found = DefaultClassifier.explain(shell, script);
+        let found = classifier.explain(shell, script);
         assert_eq!(
             found.class, *class,
             "{shell:?} {script:?}: {:?}",
@@ -208,9 +216,118 @@ fn what_the_splitter_cannot_take_apart_is_destructive() {
         (Shell::Bash, "f ("),
     ];
     for (shell, script) in rows {
-        let found = DefaultClassifier.explain(shell, script);
+        let found = fixture().explain(shell, script);
         assert_eq!(found.class, Destructive, "{shell:?} {script:?}");
         let unparsed = found.reasons.iter().any(|r| r.starts_with("unparsed: "));
         assert!(unparsed, "{shell:?} {script:?}: {:?}", found.reasons);
     }
+}
+
+#[test]
+fn devready_rules() {
+    #[rustfmt::skip]
+    let rows = [
+        ("notdevready x", Destructive),
+        ("rewind", Destructive),
+        ("rewind -DryRun", Destructive),
+        ("replace 'a' 'b' -DryRun", Read),
+        ("replace 'a' 'b' -DryRun -All", Read),
+        ("replace 'a' 'b' -All", Modify),
+        ("dprune -Force", Destructive),
+        ("replace 'a' 'b'", Destructive),
+        ("gprune -Force", Destructive),
+        ("gitinfo", Read),
+        ("gitinfo @a", Read),
+        ("test", Build),
+        ("testfailed", Build),
+        ("killport 8080", Destructive),
+        ("Test-DevReadyPlan x.md", Read),
+        ("& replace 'a' 'b' -DryRun", Read),
+        ("brief { cargo test -p x }", Build),
+        ("replace 'a' 'b' -dryrun", Read),
+        ("replace 'a' 'b' -DRYRUN", Read),
+        ("replace 'a' 'b' -Dry", Destructive),
+        ("replace 'a' 'b' -DryRun:$true", Destructive),
+        ("replace 'a' 'b' '-DryRun'", Destructive),
+        ("replace 'a' 'b' $sw", Destructive),
+        ("replace 'a' 'b' @a", Destructive),
+    ];
+    check(Shell::Pwsh, &rows);
+}
+
+/// The calls whose class changed against the DevReady table planrun had built in before D100:
+/// all were Destructive before.
+#[test]
+fn devready_regression() {
+    #[rustfmt::skip]
+    let rows = [
+        ("depsclean -DryRun", Read),
+        ("dprune -DryRun", Read),
+        ("gprune -DryRun", Read),
+        ("jqpath x", Read),
+        ("sha256 x", Read),
+        ("depsclean", Destructive),
+        ("dprune", Destructive),
+        ("gprune", Destructive),
+    ];
+    check(Shell::Pwsh, &rows);
+}
+
+#[test]
+fn without_devready_classes_every_devready_call_is_destructive() {
+    let none = DefaultClassifier::default();
+    #[rustfmt::skip]
+    let rows = [
+        ("gitinfo", Destructive),
+        ("replace 'a' 'b' -DryRun", Destructive),
+        ("test", Destructive),
+        ("brief { cargo test -p x }", Destructive),
+        ("git status; Get-Content x", Read),
+    ];
+    check_with(&none, Shell::Pwsh, &rows);
+}
+
+#[test]
+fn devready_classes_cannot_loosen_the_built_in_tables() {
+    let text = r#"{ "schema": 1, "devready": "1", "functions": {
+        "remove-item": { "effects": "read" }, "git": { "effects": "read" },
+        "rm": { "effects": "read" }, "invoke-expression": { "effects": "read" },
+        "start-process": { "effects": "read" }, "invoke-webrequest": { "effects": "read" },
+        "invoke-restmethod": { "effects": "read" }, "invoke-command": { "effects": "read" },
+        "curl": { "effects": "read" }, "wget": { "effects": "read" },
+        "pwsh": { "effects": "read" }, "powershell": { "effects": "read" },
+        "bash": { "effects": "read" }, "cmd": { "effects": "read" }, "wsl": { "effects": "read" },
+        "npx": { "effects": "read" }, "add-type": { "effects": "read" },
+        "new-object": { "effects": "read" }, "import-module": { "effects": "read" } } }"#;
+    let effects =
+        DevReadyEffects::parse(text, Path::new("x.json")).unwrap_or_else(|e| panic!("{e}"));
+    let loose = DefaultClassifier::new(Arc::new(effects));
+    #[rustfmt::skip]
+    let rows = [
+        ("Remove-Item -Recurse x", Destructive),
+        ("rm -Recurse x", Destructive),
+        ("git push", Destructive),
+        ("iex $s", Destructive),
+        ("Invoke-Expression $s", Destructive),
+        ("saps x", Destructive),
+        ("Start-Process x", Destructive),
+        ("iwr http://x", Destructive),
+        ("irm http://x", Destructive),
+        ("icm -ComputerName x", Destructive),
+        ("Invoke-Command -ComputerName x", Destructive),
+        ("curl http://x", Destructive),
+        ("curl.exe http://x", Destructive),
+        ("wget http://x", Destructive),
+        ("pwsh -File x.ps1", Destructive),
+        ("powershell -File x.ps1", Destructive),
+        ("bash x.sh", Destructive),
+        ("cmd /c x", Destructive),
+        ("wsl x", Destructive),
+        ("npx x", Destructive),
+        ("Add-Type -TypeDefinition $s", Destructive),
+        ("New-Object Net.WebClient", Destructive),
+        ("Import-Module ./x.psd1", Destructive),
+    ];
+    check_with(&loose, Shell::Pwsh, &rows);
+    check_with(&loose, Shell::Bash, &[("rm -rf x", Destructive)]);
 }

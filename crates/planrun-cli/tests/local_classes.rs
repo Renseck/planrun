@@ -41,7 +41,7 @@ fn local_classes() {
                 _ => None,
             });
         for script in scripts {
-            let found = DefaultClassifier.explain(script.shell, plan.text(&script.body));
+            let found = DefaultClassifier::default().explain(script.shell, plan.text(&script.body));
             *counts.entry(found.class).or_default() += 1;
             *total.entry(found.class).or_default() += 1;
             for reason in found.reasons {

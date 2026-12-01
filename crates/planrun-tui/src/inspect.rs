@@ -250,7 +250,7 @@ impl Inspect {
             task,
             &task.steps[s].actions[a],
             &plan.source,
-            &DefaultClassifier,
+            &DefaultClassifier::default(),
         )
     }
 
@@ -466,7 +466,7 @@ fn kind_name(action: &Action) -> &'static str {
 fn class_line(plan: &Plan, task: &planrun_model::Task, action: &Action) -> (String, Token) {
     match &action.kind {
         ActionKind::RunScript(s) | ActionKind::Commit(s) => {
-            let c = DefaultClassifier.explain(s.shell, plan.text(&s.body));
+            let c = DefaultClassifier::default().explain(s.shell, plan.text(&s.body));
             let color = if c.class == PolicyClass::Destructive {
                 Token::Err
             } else {

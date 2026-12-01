@@ -1,41 +1,22 @@
 //! The command tables (decision D68): which command, with which arguments, is which class.
-//! A command that is not here is Destructive. Build may fetch dependencies into caches and
-//! ignored directories; Modify changes tracked files, manifests or lockfiles.
+//! A command that is not here, nor in DevReady's effects file (D100), is Destructive. Build may
+//! fetch dependencies into caches and ignored directories; Modify changes tracked files,
+//! manifests or lockfiles.
 
 use super::PolicyClass::{self, Build, Destructive, Modify, Read};
 use super::Word;
+use super::devready::DevReadyEffects;
 
 /// A class, with the reason when it is Destructive.
 pub(super) type Verdict = (PolicyClass, Option<String>);
 
-fn ok(class: PolicyClass) -> Verdict {
+pub(super) fn ok(class: PolicyClass) -> Verdict {
     (class, None)
 }
 
-fn no(reason: impl Into<String>) -> Verdict {
+pub(super) fn no(reason: impl Into<String>) -> Verdict {
     (Destructive, Some(reason.into()))
 }
-
-/// The DevReady version the pwsh list below was taken from (its agent modes).
-pub const DEVREADY_VERSION: &str = "1.19.1";
-
-/// DevReady functions whose agent mode is `safe`: Read.
-#[rustfmt::skip]
-const DEVREADY_SAFE: &[&str] = &[
-    "brief", "decode", "deps", "depsaudit", "depscheck", "depsoutdated", "depswhy", "dimages",
-    "dps", "dstats", "encode", "functions", "gitinfo", "json2yaml", "jsonvalidate", "lines",
-    "logerrors", "logfilter", "logsearch", "logstats", "markers", "netdns", "nettest", "ports",
-    "test-devreadyplan", "tfchanges", "tfdrift", "tferrors", "tfparse", "tfrisk", "tfshow",
-    "tfsummary", "todos", "unixtime", "urlinfo", "what", "yaml2json", "yamlvalidate",
-];
-
-/// DevReady functions whose mode is `dry-run-only` or `interactive`, and `killport` (safe for
-/// DevReady, but it kills a process): Destructive.
-#[rustfmt::skip]
-const DEVREADY_DESTRUCTIVE: &[&str] = &[
-    "dbconnect", "depsclean", "dprune", "gbackup", "gprune", "gtag", "killport", "mergeback",
-    "newgo", "newpython", "newrust", "note", "notify", "purge", "rewind", "secrets",
-];
 
 /// pwsh aliases, resolved before the table.
 #[rustfmt::skip]
@@ -50,7 +31,8 @@ const PWSH_ALIASES: &[(&str, &str)] = &[
     ("gc", "get-content"), ("gci", "get-childitem"), ("gcm", "get-command"),
     ("gi", "get-item"), ("gl", "get-location"), ("gm", "get-member"),
     ("gp", "get-itemproperty"), ("group", "group-object"), ("gv", "get-variable"),
-    ("iex", "invoke-expression"), ("irm", "invoke-restmethod"), ("iwr", "invoke-webrequest"),
+    ("icm", "invoke-command"), ("iex", "invoke-expression"), ("irm", "invoke-restmethod"),
+    ("iwr", "invoke-webrequest"),
     ("ls", "get-childitem"), ("md", "mkdir"), ("measure", "measure-object"),
     ("mi", "move-item"), ("move", "move-item"), ("mv", "move-item"), ("ni", "new-item"),
     ("popd", "pop-location"), ("pushd", "push-location"), ("pwd", "get-location"),
@@ -80,6 +62,15 @@ const PWSH_READ: &[&str] = &[
     "write-output", "write-progress", "write-verbose", "write-warning",
 ];
 
+/// pwsh commands that are Destructive on purpose (D68): they run code, start processes, reach
+/// the network or start a shell. Named, so that DevReady's file cannot class them (D100).
+#[rustfmt::skip]
+const PWSH_DESTRUCTIVE: &[&str] = &[
+    "add-type", "bash", "cmd", "curl", "import-module", "invoke-command", "invoke-expression",
+    "invoke-restmethod", "invoke-webrequest", "new-object", "npx", "powershell", "pwsh",
+    "start-process", "wget", "wsl",
+];
+
 /// pwsh cmdlets that write files in place.
 #[rustfmt::skip]
 const PWSH_MODIFY: &[&str] = &[
@@ -102,8 +93,10 @@ const BASH_READ: &[&str] = &[
 /// bash commands that write files in place.
 const BASH_MODIFY: &[&str] = &["chmod", "cp", "mkdir", "mv", "rmdir", "tee", "touch"];
 
-/// A pwsh command by its name (lowercase, `.exe`/`.cmd` already dropped).
-pub(super) fn pwsh(name: &str, args: &[Word]) -> Verdict {
+/// A pwsh command by its name (lowercase, `.exe`/`.cmd` already dropped). The built-in tables
+/// come first, so DevReady's file cannot loosen any command planrun names; it only classes
+/// names planrun does not know (D100).
+pub(super) fn pwsh(name: &str, args: &[Word], devready: &DevReadyEffects) -> Verdict {
     let name = PWSH_ALIASES
         .iter()
         .find(|(alias, _)| *alias == name)
@@ -111,7 +104,7 @@ pub(super) fn pwsh(name: &str, args: &[Word]) -> Verdict {
     if let Some(verdict) = tool(name, args) {
         return verdict;
     }
-    if PWSH_READ.contains(&name) || DEVREADY_SAFE.contains(&name) {
+    if PWSH_READ.contains(&name) {
         return ok(Read);
     }
     if PWSH_MODIFY.contains(&name) {
@@ -122,10 +115,10 @@ pub(super) fn pwsh(name: &str, args: &[Word]) -> Verdict {
         "new-item" => new_item(args),
         "tee-object" => tee_object(args),
         "foreach-object" => foreach_object(args),
-        "replace" => replace(args),
-        "test" | "testfailed" => ok(Build),
-        _ if DEVREADY_DESTRUCTIVE.contains(&name) => no(format!("`{name}`")),
-        _ => no(format!("unknown command `{name}`")),
+        _ if PWSH_DESTRUCTIVE.contains(&name) => no(format!("`{name}`")),
+        _ => devready
+            .verdict(name, args)
+            .unwrap_or_else(|| no(format!("unknown command `{name}`"))),
     }
 }
 
@@ -258,17 +251,6 @@ fn foreach_object(args: &[Word]) -> Verdict {
         return no("ForEach-Object with a member name");
     }
     ok(Read)
-}
-
-/// DevReady `replace`: `-DryRun` previews, `-All` writes, neither stops to ask.
-fn replace(args: &[Word]) -> Verdict {
-    if args.iter().any(|a| param(a, "all")) {
-        return ok(Modify);
-    }
-    if args.iter().any(|a| param(a, "dryrun")) {
-        return ok(Read);
-    }
-    no("replace without -DryRun or -All")
 }
 
 fn find(args: &[Word]) -> Verdict {

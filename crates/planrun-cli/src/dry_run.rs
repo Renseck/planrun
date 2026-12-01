@@ -101,8 +101,12 @@ fn action_line(
         }
         Outcome::NotRun => {
             counts.not_run += 1;
-            let decision =
-                Policy::default().decide(task, &a.action, &plan.source, &DefaultClassifier);
+            let decision = Policy::default().decide(
+                task,
+                &a.action,
+                &plan.source,
+                &DefaultClassifier::default(),
+            );
             format!("not run; {}", decided(decision))
         }
         Outcome::NotChecked => {

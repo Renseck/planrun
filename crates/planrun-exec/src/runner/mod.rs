@@ -113,7 +113,7 @@ impl<'r> Runner<'r> {
             journal,
             ui,
             config,
-            classifier: DefaultClassifier,
+            classifier: DefaultClassifier::default(),
             handlers: HandlerSet::files(),
             sessions,
             notice: None,
