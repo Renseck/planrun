@@ -31,6 +31,8 @@
 //!   specs, the plan globs (P7, D96).
 //! - [`devready`]: where DevReady's effects file is, for the classifier's DevReady classes
 //!   (P10, D100).
+//! - [`repo_file`]: where Rens' DevReady repo file is, for the classifier's repo classes
+//!   (P11, D101).
 
 pub mod devready;
 pub mod discover;
@@ -44,6 +46,7 @@ pub mod journal;
 pub mod lock;
 pub mod policy;
 pub mod preflight;
+pub mod repo_file;
 pub mod runner;
 pub mod shell;
 pub mod transaction;

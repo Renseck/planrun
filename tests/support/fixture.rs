@@ -3,8 +3,10 @@
 //! crates). Never inside this repository: the copy lives under the OS temp directory, and every
 //! git call gets an environment that keeps the user's configuration out (no system config, an
 //! empty global config, a ceiling above the copy), a cache directory of its own for the shells
-//! (`XDG_CACHE_HOME`), and the synthetic DevReady effects file (`PLANRUN_DEVREADY_EFFECTS`,
-//! D100), so no test reads the machine's DevReady module.
+//! (`XDG_CACHE_HOME`), the synthetic DevReady effects file (`PLANRUN_DEVREADY_EFFECTS`,
+//! D100), so no test reads the machine's DevReady module, and a repo-file folder of its own
+//! (`DEVREADY_REPOS_DIR`, D101, missing until a test writes it), so no test reads Rens' repo
+//! files.
 
 #![allow(dead_code)]
 
@@ -83,6 +85,12 @@ impl Fixture {
         dir
     }
 
+    /// The fixture's folder of repo files (`DEVREADY_REPOS_DIR`, D101); missing until a test
+    /// creates it.
+    pub fn repos(&self) -> PathBuf {
+        self.base.join("repos")
+    }
+
     /// The environment every git call of a test gets.
     pub fn env(&self) -> Vec<(OsString, OsString)> {
         let var = |k: &str, v: &str| (OsString::from(k), OsString::from(v));
@@ -104,6 +112,10 @@ impl Fixture {
             (
                 OsString::from("PLANRUN_DEVREADY_EFFECTS"),
                 devready_effects().into_os_string(),
+            ),
+            (
+                OsString::from("DEVREADY_REPOS_DIR"),
+                self.repos().into_os_string(),
             ),
             var("GIT_AUTHOR_NAME", "planrun test"),
             var("GIT_AUTHOR_EMAIL", "test@planrun.invalid"),
