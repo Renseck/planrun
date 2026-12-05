@@ -8,12 +8,13 @@ mod fixture;
 mod ir;
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use fixture::Fixture;
 use ir::{Ir, PATCH_T1, PATCH_T2};
 use planrun_exec::journal::{self, End, Journal, Outcome, Record};
-use planrun_exec::policy::{Policy, PolicyClass};
+use planrun_exec::policy::{Policy, PolicyClass, RepoClasses};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
 use planrun_exec::shell::{OutLine, RunStatus, SessionConfig};
 use planrun_exec::ui::{
@@ -82,6 +83,17 @@ fn run(
     auto: &[PolicyClass],
     answers: Vec<Reply>,
 ) -> (Finished, Scripted, Vec<Record>) {
+    run_with(f, plan, auto, answers, Arc::default())
+}
+
+/// [`run`] with the repo classes `repo` (D101).
+fn run_with(
+    f: &Fixture,
+    plan: &Plan,
+    auto: &[PolicyClass],
+    answers: Vec<Reply>,
+    repo: Arc<RepoClasses>,
+) -> (Finished, Scripted, Vec<Record>) {
     let ws = Workspace::open(f.path(), f.env()).unwrap_or_else(|e| panic!("{e}"));
     let path = f.outside().join("journal.jsonl");
     let mut journal = Journal::open(&path).unwrap_or_else(|e| panic!("{e}"));
@@ -98,6 +110,7 @@ fn run(
             temp: f.outside(),
         },
         devready: Default::default(),
+        repo,
     };
     let finished = Runner::new(plan, &ws, &mut journal, &mut ui, config)
         .run()
@@ -526,6 +539,52 @@ fn a_working_directory_outside_the_repository_asks_before_the_next_block() {
     let (finished, ui, _) = run(&f, &plan, AUTO, vec![choice(Choice::Continue)]);
     assert_eq!(finished.end, End::Completed, "{:?}", ui.shown);
     assert_eq!(ui.asked, ["outside"]);
+}
+
+/// D101: a repo-file entry classes its exact command while the session is at the root; after a
+/// `Set-Location` into a subfolder the same line would run another file, so it is Destructive
+/// again. The journal names the entry that lowered the class.
+#[test]
+fn a_repo_class_applies_only_while_the_session_is_at_the_root() {
+    let f = Fixture::greeter(false);
+    f.write("check.ps1", b"'checked'\n");
+    let text = r#"{ "schema": 1, "key": "k", "classes": {
+        "pwsh -NoProfile -File check.ps1": "build" } }"#;
+    let repo = RepoClasses::parse(text, "k.json", "k").unwrap_or_else(|e| panic!("{e}"));
+    let mut ir = Ir::default();
+    let steps = vec![vec![
+        ir.script("pwsh -NoProfile -File check.ps1"),
+        ir.script("Set-Location src"),
+        ir.script("pwsh -NoProfile -File check.ps1"),
+    ]];
+    let plan = one(&mut ir, planrun_model::Manifest::default(), steps);
+    let answers = vec![typed("skip")];
+    let (finished, ui, records) = run_with(&f, &plan, AUTO, answers, Arc::new(repo));
+    assert_eq!(finished.end, End::Completed, "{:?}", ui.shown);
+    assert_eq!(ui.asked, ["typed-yes"], "{:?}", ui.shown);
+    assert!(
+        ui.shown.iter().any(|l| l.trim_end() == "| checked"),
+        "{:?}",
+        ui.shown
+    );
+    let away = "  because: repo classes off: the session is not at the repository root";
+    assert!(ui.shown.iter().any(|l| l == away), "{:?}", ui.shown);
+    let starts: Vec<(String, Vec<String>)> = records
+        .iter()
+        .filter_map(|r| match r {
+            Record::ActionStart { decision, repo, .. } => Some((decision.clone(), repo.clone())),
+            _ => None,
+        })
+        .collect();
+    let entry = "pwsh -NoProfile -File check.ps1".to_owned();
+    assert_eq!(
+        starts,
+        [
+            ("Auto".to_owned(), vec![entry]),
+            ("Auto".to_owned(), Vec::new()),
+            ("TypedYes".to_owned(), Vec::new()),
+        ]
+    );
 }
 
 #[test]

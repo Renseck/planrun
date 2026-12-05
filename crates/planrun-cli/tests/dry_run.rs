@@ -65,6 +65,123 @@ fn the_dry_run_of_the_assay_plan_passes() {
     insta::assert_snapshot!("dry_run_assay_style", out);
 }
 
+/// D101: a superpowers plan whose Run lines are repo-file entries and their near-misses.
+const REPO_PLAN: &str = r#"# Repo classes Implementation Plan
+
+**Goal:** the dry run shows which lines the repo file classes.
+
+---
+
+### Task 1: Declared lines and near-misses
+
+- [ ] **Step 1: The declared suite**
+
+Run: `pwsh -NoProfile -File test/Test-All.ps1`
+Expected: passes
+
+- [ ] **Step 2: The declared suite under Windows PowerShell**
+
+Run: `powershell -NoProfile -File test/Test-All.ps1`
+Expected: passes
+
+- [ ] **Step 3: The generator**
+
+Run: `pwsh -NoProfile -File dev/Build.ps1`
+Expected: passes
+
+- [ ] **Step 4: The generator's check**
+
+Run: `pwsh -NoProfile -File dev/Build.ps1 -Check`
+Expected: passes
+
+- [ ] **Step 5: A command-form entry**
+
+Run: `make test`
+Expected: passes
+
+- [ ] **Step 6: A variable path**
+
+Run: `pwsh -NoProfile -File $runner`
+Expected: passes
+
+- [ ] **Step 7: An abbreviated parameter**
+
+Run: `pwsh -nop -File test/Test-All.ps1`
+Expected: passes
+
+- [ ] **Step 8: Another argument**
+
+Run: `pwsh -NoProfile -File test/Test-All.ps1 -Filter 01*`
+Expected: passes
+
+- [ ] **Step 9: A location change**
+
+Run: `Set-Location src; pwsh -NoProfile -File test/Test-All.ps1`
+Expected: passes
+
+- [ ] **Step 10: An entry for a head planrun classes**
+
+Run: `git push`
+Expected: passes
+
+## Done
+"#;
+
+const REPO_FILE: &str = r#"{
+  "schema": 1,
+  "key": "github.com/renseck/greeter",
+  "classes": {
+    "pwsh -NoProfile -File test/Test-All.ps1": "build",
+    "powershell -NoProfile -File test/Test-All.ps1": "build",
+    "pwsh -NoProfile -File dev/Build.ps1": "modify",
+    "pwsh -NoProfile -File dev/Build.ps1 -Check": "read",
+    "make test": "build",
+    "git push": "read"
+  }
+}
+"#;
+
+/// D101: the dry run names the repo file, notes the entry that never matches, and marks each
+/// step a repo-file entry lowered; every near-miss stays a typed yes.
+#[test]
+fn the_dry_run_shows_the_repo_classes() {
+    let f = Fixture::greeter(false);
+    f.git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@github.com:Renseck/Greeter.git",
+    ]);
+    let repos = f.repos();
+    std::fs::create_dir_all(&repos).unwrap_or_else(|e| panic!("{e}"));
+    let file = repos.join("github.com_renseck_greeter.json");
+    std::fs::write(&file, REPO_FILE).unwrap_or_else(|e| panic!("{e}"));
+    let plan = f.outside().join("repo-classes.md");
+    std::fs::write(&plan, REPO_PLAN).unwrap_or_else(|e| panic!("{e}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args([
+            "run",
+            "--dry-run",
+            "--format",
+            "superpowers",
+            "../outside/repo-classes.md",
+        ])
+        .current_dir(f.path())
+        .envs(f.env())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    let text = text
+        .replace(
+            &fixture::devready_effects().display().to_string(),
+            "<devready-effects.json>",
+        )
+        .replace(&file.display().to_string(), "<repo file>");
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    insta::assert_snapshot!("dry_run_repo_classes", text);
+}
+
 #[test]
 fn the_dry_run_writes_nothing_with_autocrlf() {
     let f = Fixture::greeter(true);

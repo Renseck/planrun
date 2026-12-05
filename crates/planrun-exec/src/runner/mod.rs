@@ -24,7 +24,7 @@ use crate::devready::has_pwsh_script;
 use crate::git::{GitError, Head};
 use crate::handler::{HandlerSet, file_path};
 use crate::journal::{At, End, Journal, Record};
-use crate::policy::{DefaultClassifier, DevReadyEffects, Policy, PolicyClass};
+use crate::policy::{DefaultClassifier, DevReadyEffects, Policy, PolicyClass, RepoClasses};
 use crate::shell::{SessionConfig, ShellError};
 use crate::ui::{Choice, Position, Question, QuestionKind, Reply, Ui};
 use crate::workspace::{Workspace, WorkspaceError};
@@ -46,6 +46,8 @@ pub struct RunConfig {
     pub session: SessionConfig,
     /// DevReady's classes (D100), from [`crate::devready::for_plan`].
     pub devready: Arc<DevReadyEffects>,
+    /// The repo file's classes (D101), from [`crate::repo_file::for_plan`].
+    pub repo: Arc<RepoClasses>,
 }
 
 /// How a run ended.
@@ -112,13 +114,14 @@ impl<'r> Runner<'r> {
     ) -> Runner<'r> {
         let sessions = Sessions::new(config.session.clone());
         let devready = config.devready.clone();
+        let repo = config.repo.clone();
         Runner {
             plan,
             ws,
             journal,
             ui,
             config,
-            classifier: DefaultClassifier::new(devready),
+            classifier: DefaultClassifier::with_repo(devready, repo),
             handlers: HandlerSet::files(),
             sessions,
             notice: None,
@@ -181,6 +184,7 @@ impl<'r> Runner<'r> {
             resume,
             planrun: env!("CARGO_PKG_VERSION").to_owned(),
             devready: has_pwsh_script(self.plan).then(|| self.config.devready.source().clone()),
+            repo: has_pwsh_script(self.plan).then(|| Box::new(self.config.repo.source().clone())),
         };
         self.append(record)
     }

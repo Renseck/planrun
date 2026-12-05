@@ -7,7 +7,7 @@ use planrun_model::Shell;
 
 use super::super::PolicyClass::{self, Build, Destructive, Modify, Read};
 use super::super::devready::fixture;
-use super::super::{DefaultClassifier, MOVES};
+use super::super::{AWAY, DefaultClassifier, MOVES};
 use super::{RepoClasses, RepoError, RepoSource};
 
 const KEY: &str = "github.com/renseck/greeter";
@@ -250,7 +250,10 @@ fn entries_for_heads_planrun_classes_are_inert() {
 fn away_from_the_root_bash_and_no_file_use_no_repo_classes() {
     let line = "pwsh -NoProfile -File test/guards/Test-Guards.ps1";
     let away = classifier().away_from_root();
-    assert_eq!(away.explain(Shell::Pwsh, line).class, Destructive);
+    let found = away.explain(Shell::Pwsh, line);
+    assert_eq!(found.class, Destructive);
+    assert_eq!(found.reasons, ["`pwsh`", AWAY]);
+    assert_eq!(away.explain(Shell::Pwsh, "git push").reasons, ["git push"]);
     assert_eq!(away.explain(Shell::Pwsh, "make test").class, Destructive);
     assert_eq!(classifier().explain(Shell::Bash, line).class, Destructive);
     assert_eq!(

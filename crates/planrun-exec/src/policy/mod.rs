@@ -58,6 +58,9 @@ pub struct Classification {
 /// Why the repo classes were off for a script that changes location (D101).
 pub const MOVES: &str = "repo classes off: the script changes location";
 
+/// Why the repo classes were off for a block that starts away from the root (D101).
+pub const AWAY: &str = "repo classes off: the session is not at the repository root";
+
 /// The built-in classifier (D68), with the tables of `heads.rs`, DevReady's classes (D100) and
 /// the repo file's (D101). `Default` has neither, so every DevReady call and every repo script
 /// is Destructive.
@@ -121,7 +124,10 @@ impl DefaultClassifier {
 
     /// The class of `script` and why.
     pub fn explain(&self, shell: Shell, script: &str) -> Classification {
-        let repo = (self.repo_on && shell == Shell::Pwsh).then_some(&*self.repo);
+        if !self.repo_on {
+            return self.explain_away(shell, script);
+        }
+        let repo = (shell == Shell::Pwsh).then_some(&*self.repo);
         let acc = self.run(shell, script, repo);
         if !(acc.moved && !acc.repo.is_empty()) {
             return Classification {
@@ -133,6 +139,26 @@ impl DefaultClassifier {
         let mut off = self.run(shell, script, None);
         if off.class == PolicyClass::Destructive {
             off.reasons.push(MOVES.to_owned());
+        }
+        Classification {
+            class: off.class,
+            reasons: off.reasons,
+            repo: Vec::new(),
+        }
+    }
+
+    /// Without the repo classes; when an entry would have lowered a Destructive script, why
+    /// it did not.
+    fn explain_away(&self, shell: Shell, script: &str) -> Classification {
+        let mut off = self.run(shell, script, None);
+        if off.class == PolicyClass::Destructive {
+            let on = DefaultClassifier {
+                repo_on: true,
+                ..self.clone()
+            };
+            if on.explain(shell, script).class < PolicyClass::Destructive {
+                off.reasons.push(AWAY.to_owned());
+            }
         }
         Classification {
             class: off.class,

@@ -56,6 +56,7 @@ fn records_round_trip_one_per_line_with_the_schema_version() {
                 path: RepoPath::new("src/a.rs").unwrap_or_else(|e| panic!("{e}")),
                 blob: None,
             }],
+            repo: Vec::new(),
         },
         Record::RunEnd {
             end: End::Stopped,
@@ -208,6 +209,7 @@ fn run_record(devready: Option<EffectsSource>) -> Record {
         resume: false,
         planrun: "0.0.0".to_owned(),
         devready,
+        repo: None,
     }
 }
 
@@ -232,4 +234,48 @@ fn the_run_records_devready_source_is_optional() {
     );
     let back: Record = serde_json::from_str(&with).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(back, run_record(Some(found)));
+}
+
+/// D101: the run record's repo source and an action's repo entries are optional, so journals
+/// written before P11 read, and an action no entry lowered writes none.
+#[test]
+fn the_repo_source_and_entries_are_optional() {
+    let found = RepoSource::Found {
+        key: "github.com/renseck/greeter".to_owned(),
+        path: "C:/h/repos/github.com_renseck_greeter.json".to_owned(),
+        entries: 2,
+    };
+    let mut record = run_record(None);
+    if let Record::Run { repo, .. } = &mut record {
+        *repo = Some(Box::new(found));
+    }
+    let with = serde_json::to_string(&record).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        with.contains(r#""repo":{"found":{"key":"github.com/renseck/greeter","#),
+        "{with}"
+    );
+    let back: Record = serde_json::from_str(&with).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back, record);
+    let start = |repo: Vec<String>| Record::ActionStart {
+        at: At {
+            task: "P1-T1".to_owned(),
+            step: 0,
+            action: 0,
+        },
+        kind: "script".to_owned(),
+        decision: "Ask(Build)".to_owned(),
+        head: head(),
+        expect: Vec::new(),
+        repo,
+    };
+    let none = serde_json::to_string(&start(Vec::new())).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!none.contains("repo"), "{none}");
+    let entry = "pwsh -NoProfile -File test/Test-All.ps1".to_owned();
+    let some = serde_json::to_string(&start(vec![entry.clone()])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        some.contains(r#""repo":["pwsh -NoProfile -File test/Test-All.ps1"]"#),
+        "{some}"
+    );
+    let back: Record = serde_json::from_str(&some).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back, start(vec![entry]));
 }

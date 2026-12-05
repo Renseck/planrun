@@ -100,6 +100,15 @@ impl Entry {
     pub fn head(&self) -> &str {
         &self.head
     }
+
+    /// The note for a command-form entry that never matches, because planrun classes its head
+    /// itself (D101).
+    pub fn ignored(&self) -> String {
+        format!(
+            "repo file: entry `{}` ignored: planrun classes `{}` itself",
+            self.text, self.head
+        )
+    }
 }
 
 /// One word of an entry after the head.

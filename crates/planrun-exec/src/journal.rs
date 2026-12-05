@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::BlobId;
 pub use crate::git::Head;
-use crate::policy::EffectsSource;
+use crate::policy::{EffectsSource, RepoSource};
 use crate::transaction::{PreparedStep, StepRecord, WriteAhead};
 
 /// The schema version every line carries.
@@ -116,6 +116,10 @@ pub enum Record {
         /// script, and in journals written before P10.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         devready: Option<EffectsSource>,
+        /// Where the repo classes came from (D101); absent when the plan has no pwsh script,
+        /// and in journals written before P11. Boxed: the record travels in the TUI's messages.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<Box<RepoSource>>,
     },
     /// A task starts.
     TaskStart {
@@ -172,6 +176,9 @@ pub enum Record {
         head: Head,
         /// For a Commit: the task's paths as they are on disk now, which the commit must hold.
         expect: Vec<PathBlob>,
+        /// The repo-file entries that lowered the script's class (D101); absent when none did.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        repo: Vec<String>,
     },
     /// It ended.
     ActionEnd {

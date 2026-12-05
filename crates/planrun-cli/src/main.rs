@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use planrun_exec::devready;
 use planrun_exec::discover::{self, Discovery};
 use planrun_exec::policy::DefaultClassifier;
 use planrun_exec::preflight;
 use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
+use planrun_exec::{devready, repo_file};
 use planrun_parse::{Diagnostics, Parsed, Registry, parse_plan, source};
 
 use crate::view::{Detail, Viewer};
@@ -432,7 +432,10 @@ fn run_dry(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
         timeout: None,
         temp: std::env::temp_dir(),
     };
-    let classifier = DefaultClassifier::new(devready::for_plan(plan, &session));
+    let classifier = DefaultClassifier::with_repo(
+        devready::for_plan(plan, &session),
+        repo_file::for_plan(plan, &session),
+    );
     dry_run::report(plan, &report, &classifier, out);
     if report.has_errors() {
         let errors = report.findings().filter(|f| f.is_error()).count();

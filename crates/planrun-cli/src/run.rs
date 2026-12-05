@@ -4,14 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use planrun_exec::devready;
 use planrun_exec::journal::{self, End, Journal, Line, Record};
 use planrun_exec::lock::{self, LockError};
-use planrun_exec::policy::{DevReadyEffects, Policy, PolicyClass};
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, Policy, PolicyClass, RepoClasses};
 use planrun_exec::runner::resume::{Analysis, analyse};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
 use planrun_exec::shell::{SessionConfig, install_interrupt_handler};
 use planrun_exec::workspace::Workspace;
+use planrun_exec::{devready, repo_file};
 use planrun_model::Plan;
 
 use crate::ui::LineUi;
@@ -156,6 +156,24 @@ fn devready_for(plan: &Plan, session: &SessionConfig) -> Arc<DevReadyEffects> {
     found
 }
 
+/// The repo file's classes for `plan` (D101); their source, and every entry that never matches,
+/// are printed when the plan has a pwsh script.
+fn repo_for(
+    plan: &Plan,
+    session: &SessionConfig,
+    devready: &Arc<DevReadyEffects>,
+) -> Arc<RepoClasses> {
+    let found = repo_file::for_plan(plan, session);
+    if devready::has_pwsh_script(plan) {
+        println!("planrun: Repo classes: {}", found.source());
+        let classifier = DefaultClassifier::with_repo(devready.clone(), found.clone());
+        for entry in classifier.inert() {
+            println!("planrun: {}", entry.ignored());
+        }
+    }
+    found
+}
+
 fn open_journal(ctx: &Context, out: &mut String) -> Result<Journal, u8> {
     let mut journal = Journal::open(&ctx.journal).map_err(|e| {
         out.push_str(&format!("planrun: {}: {e}\n", ctx.journal.display()));
@@ -249,6 +267,7 @@ pub fn run(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -> u
     install_interrupt_handler();
     let session = session(&ctx);
     let devready = devready_for(plan, &session);
+    let repo = repo_for(plan, &session, &devready);
     let mut ui = LineUi::new(plan, ctx.ws.root().to_path_buf());
     let config = RunConfig {
         plan_path: ctx.plan_path.clone(),
@@ -257,6 +276,7 @@ pub fn run(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -> u
         to,
         session,
         devready,
+        repo,
     };
     let result = Runner::new(plan, &ctx.ws, &mut journal, &mut ui, config).run();
     finished(&name, result, out)
@@ -316,6 +336,16 @@ pub fn resume(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -
             devready.source()
         );
     }
+    let repo = repo_for(plan, &session, &devready);
+    if let Some(recorded) = &analysis.run.repo
+        && recorded != repo.source()
+        && devready::has_pwsh_script(plan)
+    {
+        println!(
+            "planrun: Repo classes changed since the run started: {recorded} → {}",
+            repo.source()
+        );
+    }
     let mut ui = LineUi::new(plan, ctx.ws.root().to_path_buf());
     let config = RunConfig {
         plan_path: ctx.plan_path.clone(),
@@ -324,6 +354,7 @@ pub fn resume(plan_file: &Path, plan: &Plan, opts: &Options, out: &mut String) -
         to,
         session,
         devready,
+        repo,
     };
     let result = Runner::new(plan, &ctx.ws, &mut journal, &mut ui, config).resume(&analysis);
     finished(&name, result, out)

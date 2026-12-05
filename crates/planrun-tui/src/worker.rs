@@ -178,6 +178,7 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         to: None,
         session,
         devready,
+        repo: Arc::default(),
     };
     let _ = tx.send(Msg::Run(RunMsg::Started(config.devready.clone())));
     for note in notes {

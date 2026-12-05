@@ -77,6 +77,7 @@ fn config(f: &Fixture, auto: &[PolicyClass]) -> RunConfig {
             temp: f.outside(),
         },
         devready: Default::default(),
+        repo: Default::default(),
     }
 }
 
