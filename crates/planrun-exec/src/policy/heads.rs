@@ -6,6 +6,7 @@
 use super::PolicyClass::{self, Build, Destructive, Modify, Read};
 use super::Word;
 use super::devready::DevReadyEffects;
+use super::repo::{Entry, RepoClasses};
 
 /// A class, with the reason when it is Destructive.
 pub(super) type Verdict = (PolicyClass, Option<String>);
@@ -95,12 +96,17 @@ const BASH_MODIFY: &[&str] = &["chmod", "cp", "mkdir", "mv", "rmdir", "tee", "to
 
 /// A pwsh command by its name (lowercase, `.exe`/`.cmd` already dropped). The built-in tables
 /// come first, so DevReady's file cannot loosen any command planrun names; it only classes
-/// names planrun does not know (D100).
-pub(super) fn pwsh(name: &str, args: &[Word], devready: &DevReadyEffects) -> Verdict {
-    let name = PWSH_ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == name)
-        .map_or(name, |(_, cmdlet)| cmdlet);
+/// names planrun does not know (D100). The repo file's entries (D101) apply in two slots: the
+/// pwsh form just before the Destructive-on-purpose list, and a command form where the verdict
+/// would be unknown; the entry that decided is put in `matched`.
+pub(super) fn pwsh(
+    name: &str,
+    args: &[Word],
+    devready: &DevReadyEffects,
+    repo: Option<&RepoClasses>,
+    matched: &mut Option<String>,
+) -> Verdict {
+    let name = alias(name);
     if let Some(verdict) = tool(name, args) {
         return verdict;
     }
@@ -115,11 +121,69 @@ pub(super) fn pwsh(name: &str, args: &[Word], devready: &DevReadyEffects) -> Ver
         "new-item" => new_item(args),
         "tee-object" => tee_object(args),
         "foreach-object" => foreach_object(args),
-        _ if PWSH_DESTRUCTIVE.contains(&name) => no(format!("`{name}`")),
+        _ if PWSH_DESTRUCTIVE.contains(&name) => {
+            match repo.and_then(|r| r.pwsh_match(name, args)) {
+                Some(entry) => from_entry(entry, matched),
+                None => no(format!("`{name}`")),
+            }
+        }
         _ => devready
             .verdict(name, args)
+            .or_else(|| {
+                repo.and_then(|r| r.command_match(name, args))
+                    .map(|entry| from_entry(entry, matched))
+            })
             .unwrap_or_else(|| no(format!("unknown command `{name}`"))),
     }
+}
+
+/// The class of a matched repo-file entry.
+fn from_entry(entry: &Entry, matched: &mut Option<String>) -> Verdict {
+    *matched = Some(entry.text.clone());
+    if entry.class == Destructive {
+        return no(format!("repo file: `{}`", entry.text));
+    }
+    ok(entry.class)
+}
+
+/// A pwsh name with its alias resolved.
+fn alias(name: &str) -> &str {
+    PWSH_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map_or(name, |(_, cmdlet)| cmdlet)
+}
+
+/// Whether the pwsh command `name` (lowercase) changes the working directory (D101).
+pub(super) fn moves(name: &str) -> bool {
+    matches!(
+        alias(name),
+        "set-location" | "push-location" | "pop-location"
+    )
+}
+
+/// Whether planrun classes the pwsh command `name` (lowercase, `.exe` dropped) by its name:
+/// a tool, a table, the Destructive-on-purpose list or DevReady's file. A repo-file entry in
+/// the command form with such a head never matches (D101).
+pub(super) fn known(name: &str, devready: &DevReadyEffects) -> bool {
+    let name = alias(name);
+    matches!(
+        name,
+        "git"
+            | "cargo"
+            | "npm"
+            | "dotnet"
+            | "go"
+            | "rg"
+            | "jq"
+            | "remove-item"
+            | "new-item"
+            | "tee-object"
+            | "foreach-object"
+    ) || PWSH_READ.contains(&name)
+        || PWSH_MODIFY.contains(&name)
+        || PWSH_DESTRUCTIVE.contains(&name)
+        || devready.lists(name)
 }
 
 /// A bash command by its name.

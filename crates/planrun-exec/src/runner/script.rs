@@ -11,7 +11,7 @@ use super::task::TaskRun;
 use super::{Answer, Flow, Result, RunError, Runner, Typed, canonical, describe};
 use crate::expect::{self, Aligned, Confirm, Mismatch, Reason, Verdict};
 use crate::journal::{Outcome, PathBlob, Record};
-use crate::policy::{Decision, Skip};
+use crate::policy::{Decision, DefaultClassifier, PolicyClass, Skip};
 use crate::shell::{RunStatus, ScriptRun};
 use crate::ui::{Choice, Position, Question, QuestionKind, RUN_SKIP_OR_QUIT};
 
@@ -46,10 +46,11 @@ impl Runner<'_> {
     ) -> Result<Flow> {
         let plan = self.plan;
         let task = &plan.tasks[pos.task];
+        let classifier = self.classifier_for(script);
         let decision = self
             .config
             .policy
-            .decide(task, action, &plan.source, &self.classifier);
+            .decide(task, action, &plan.source, &classifier);
         let line = self.line(action);
         match self.replayed(pos, action, script, commit)? {
             Replayed::Again => {}
@@ -66,7 +67,7 @@ impl Runner<'_> {
             ));
             return self.skipped(run, pos, action, script, decision, Outcome::SkippedPolicy);
         }
-        match self.permission(pos, action, script, decision)? {
+        match self.permission(pos, action, script, decision, &classifier)? {
             Permit::Run => {}
             Permit::Skip => {
                 return self.skipped(run, pos, action, script, decision, Outcome::SkippedUser);
@@ -83,12 +84,14 @@ impl Runner<'_> {
             } else {
                 Vec::new()
             };
+            let body = plan.source.resolve(&script.body);
             self.append(Record::ActionStart {
                 at: self.at(pos),
                 kind: if commit { "commit" } else { "script" }.to_owned(),
                 decision: format!("{decision:?}"),
                 head: head.clone(),
                 expect: expect.clone(),
+                repo: lowered_by(&classifier, script, body),
             })?;
             self.ui
                 .status(&format!("  L{line:<5} {}: running", describe(action)));
@@ -144,7 +147,10 @@ impl Runner<'_> {
             return Ok(Replayed::Again);
         };
         let body = self.plan.source.resolve(&script.body);
-        let class = self.classifier.explain(script.shell, body).class;
+        let class = self
+            .classifier_for(script)
+            .explain(script.shell, body)
+            .class;
         let running = match again(&past, commit, class) {
             Again::Done => {
                 self.ui.status(&format!(
@@ -213,6 +219,7 @@ impl Runner<'_> {
             decision: format!("{decision:?}"),
             head: head.clone(),
             expect: Vec::new(),
+            repo: Vec::new(),
         })?;
         self.append(Record::ActionEnd {
             at: self.at(pos),
@@ -246,19 +253,20 @@ impl Runner<'_> {
         action: &Action,
         script: &Script,
         decision: Decision,
+        classifier: &DefaultClassifier,
     ) -> Result<Permit> {
         let plan = self.plan;
         let body = plan.source.resolve(&script.body);
         let head = format!("L{} {}", self.line(action), describe(action));
         match decision {
             Decision::Auto => {
-                let class = self.classifier.explain(script.shell, body).class;
+                let class = classifier.explain(script.shell, body).class;
                 self.ui
                     .status(&format!("  {head}: runs ({class:?}, --auto)"));
                 Ok(Permit::Run)
             }
             Decision::TypedYes => {
-                let found = self.classifier.explain(script.shell, body);
+                let found = classifier.explain(script.shell, body);
                 let mut text = vec![format!("{head}: Destructive, the whole script:")];
                 text.extend(body.lines().map(|l| format!("  | {l}")));
                 text.extend(found.reasons.iter().map(|r| format!("  because: {r}")));
@@ -308,6 +316,20 @@ impl Runner<'_> {
                 })
             }
         }
+    }
+
+    /// The classifier for the next block of `script`'s shell: without the repo classes while
+    /// that session's working directory is not the repository root, where an entry's relative
+    /// path would name another file (D101). A session that starts next starts at the root.
+    pub(crate) fn classifier_for(&self, script: &Script) -> DefaultClassifier {
+        let away = self
+            .sessions
+            .cwd(script.shell)
+            .is_some_and(|cwd| canonical(cwd).is_none_or(|c| c != self.ws.root()));
+        if away {
+            return self.classifier.away_from_root();
+        }
+        self.classifier.clone()
     }
 
     /// The questions before a block (D81): the session notice, and while the session's working
@@ -548,6 +570,16 @@ impl Runner<'_> {
             head,
         })
     }
+}
+
+/// The repo-file entries that lowered `script`'s class below Destructive (D101), for the
+/// journal; none when the script stays Destructive.
+fn lowered_by(classifier: &DefaultClassifier, script: &Script, body: &str) -> Vec<String> {
+    let found = classifier.explain(script.shell, body);
+    if found.class == PolicyClass::Destructive {
+        return Vec::new();
+    }
+    found.repo
 }
 
 /// What resume does with a script.

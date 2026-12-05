@@ -180,6 +180,15 @@ planrun reads `devready-effects.json` from the DevReady module pwsh would load (
 table (D100, amends D68). Tests pin a synthetic file through `PLANRUN_DEVREADY_EFFECTS`.
 Design: `docs/superpowers/specs/2026-11-30-devready-effects-design.md`.
 
+## P11 — Repo-file classes
+
+planrun classes a repository's exact suite, generator and kit lines from Rens' DevReady repo
+file (`~/.devready/repos/<name>.json`, `classes`), in two slots: the exact `pwsh -NoProfile -File
+<relative path>` form before the Destructive-on-purpose list, and unknown commands after
+DevReady's file (D101, amends D68, D72, D100). The key is DevReady's, kept in step by its vendored
+vectors. Design: DevReady's `docs/superpowers/specs/2026-12-05-repo-classes-design.md`; plan:
+`docs/plans/2026-12-05-p11-repo-classes.md`.
+
 ## Backlog
 
 - **A mismatch without its reason (bug, first).** A script exited 0 with the expected output,

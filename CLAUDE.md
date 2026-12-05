@@ -27,7 +27,8 @@ crates/planrun-exec    IR → effects: git, workspace, eol, tree, handler, trans
                        done, ui, runner/ (tasks, scripts, sessions, gate, resume) (P5);
                        lock.live, runner/preview (P6b); discover (P7: format specs, plan
                        globs, plan names); devready (P10: the probe for DevReady's
-                       effects file)
+                       effects file); repo_file (P11: Rens' DevReady repo file, its key
+                       and name; policy/repo: its classes, D101)
 crates/planrun-cli     the `planrun` binary: check, show (view, render), run (dry_run, run,
                        ui: line prompts), resume, status, update (P6a, D83), tui, list (P7);
                        the `e2e` test feature (e2e.rs)
@@ -107,7 +108,8 @@ feature of planrun-cli (D82).
   `tests/corpus/synthetic/` with its snapshot.
 - Execution tests run on a temporary copy of `tests/fixtures/greeter` (`git init` in the copy),
   never on this repository: `tests/support/fixture.rs` makes one under the OS temp directory,
-  with an environment that keeps the user's git configuration out. A test keeps its state in
+  with an environment that keeps the user's git configuration out, and DevReady's effects file
+  and repo files out (`PLANRUN_DEVREADY_EFFECTS`, `DEVREADY_REPOS_DIR`). A test keeps its state in
   its fixture (git config, the shells' `XDG_CACHE_HOME`), never in the runner's home or in
   state shared with parallel tests (D99): Linux CI runs them concurrently and fast. Exec tests
   build the IR by hand (`crates/planrun-exec/tests/support/ir.rs`, D2); tests that need a
@@ -118,6 +120,10 @@ feature of planrun-cli (D82).
   scripted `Ui` and crash it from the journal's observer; the binary's end-to-end runs are
   `crates/planrun-cli/tests/run.rs`, behind the `e2e` feature (D82).
 - Table tests (classifier, matcher) keep their rows on one line each under `#[rustfmt::skip]`.
+- `tests/fixtures/devready-repo-vectors.json` is DevReady's `docs/design/repo-vectors.json`,
+  vendored (D101): never edit it; copy DevReady's over it and update `VECTORS_SHA256` in
+  `crates/planrun-exec/src/repo_file_tests.rs`. Without a sibling `../DevReady` that has the file,
+  the drift test prints `SKIPPED:`.
 
 ## Docs stay in step
 

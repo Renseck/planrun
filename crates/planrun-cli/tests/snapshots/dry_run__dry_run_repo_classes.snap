@@ -1,0 +1,24 @@
+---
+source: crates/planrun-cli/tests/dry_run.rs
+expression: text
+---
+dry run of ../outside/repo-classes.md (superpowers, 1 tasks): nothing is written, no script runs
+after the first script, commit or Manual step, each result assumes it changed no files
+DevReady classes: 0.0.0-fixture from <devready-effects.json>
+Repo classes: github.com/renseck/greeter from <repo file> (6 entries)
+note: repo file: entry `git push` ignored: planrun classes `git` itself
+
+Task 1  Declared lines and near-misses
+  L11    script                             not run; would ask (Build; repo file)
+  L16    script                             not run; would ask (Build; repo file)
+  L21    script                             not run; would ask (Modify; repo file)
+  L26    script                             not run; would ask (Read; repo file)
+  L31    script                             not run; would ask (Build; repo file)
+  L36    script                             not run; typed yes (Destructive)
+  L41    script                             not run; typed yes (Destructive)
+  L46    script                             not run; typed yes (Destructive)
+  L51    script                             not run; typed yes (Destructive)
+  L56    script                             not run; typed yes (Destructive)
+
+summary: 0 ok, 0 would ask, 0 failed, 0 depend on a step that did not run; 10 scripts and commits not run, 0 generated files not checked, 0 manual
+planrun: ../outside/repo-classes.md: dry run ok

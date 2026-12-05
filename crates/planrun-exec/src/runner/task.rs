@@ -328,6 +328,7 @@ impl Runner<'_> {
             decision: format!("{:?}", Decision::Wait),
             head: head.clone(),
             expect: Vec::new(),
+            repo: Vec::new(),
         })?;
         let mut lines = vec![format!(
             "L{} manual ({reason:?}): do this by hand, then continue",
@@ -397,6 +398,7 @@ impl Runner<'_> {
                 decision: format!("{:?}", Decision::Auto),
                 head: head.clone(),
                 expect: Vec::new(),
+                repo: Vec::new(),
             })?;
             let present = self.ws.read(&path)?.is_some();
             let outcome = if present {

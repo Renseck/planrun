@@ -8,15 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use planrun_exec::devready;
 use planrun_exec::discover::Discovery;
 use planrun_exec::journal::{self, End, Line, Record};
 use planrun_exec::lock;
-use planrun_exec::policy::{DefaultClassifier, DevReadyEffects};
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, RepoClasses};
 use planrun_exec::preflight::{self, DryRun};
 use planrun_exec::runner::resume::analyse;
 use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
+use planrun_exec::{devready, repo_file};
 use planrun_parse::{Parsed, Registry, Severity, parse_plan, source};
 
 /// What the TUI knows about the repository and itself, shared with every job.
@@ -306,6 +306,8 @@ pub enum Done {
         result: Result<DryRun, String>,
         /// DevReady's classes for the plan (D100), looked up with the dry run.
         devready: Arc<DevReadyEffects>,
+        /// The repo file's classes for the plan (D101), looked up with the dry run.
+        repo: Arc<RepoClasses>,
     },
 }
 
@@ -363,6 +365,7 @@ impl Job {
                     fingerprint,
                     result: Err(e),
                     devready: Arc::default(),
+                    repo: Arc::default(),
                 })
             }
         }
@@ -400,11 +403,13 @@ impl Job {
                     .and_then(|ws| preflight::dry_run(&ws, plan))
                     .map_err(|e| e.to_string());
                 let devready = devready::for_plan(plan, &ctx.session());
+                let repo = repo_file::for_plan(plan, &ctx.session());
                 Done::DryRun {
                     path,
                     fingerprint: plan.source.fingerprint.to_string(),
                     result,
                     devready,
+                    repo,
                 }
             }
         }
@@ -431,7 +436,10 @@ fn preview(
     let lines = journal::read(journal_path).map_err(|e| e.to_string())?;
     let analysis = analyse(&lines).ok_or_else(|| "the journal has no run".to_owned())?;
     let ws = Workspace::open(&ctx.root, ctx.env.clone()).map_err(|e| e.to_string())?;
-    let classifier = DefaultClassifier::new(devready::for_plan(&parsed.plan, &ctx.session()));
+    let classifier = DefaultClassifier::with_repo(
+        devready::for_plan(&parsed.plan, &ctx.session()),
+        repo_file::for_plan(&parsed.plan, &ctx.session()),
+    );
     let preview = planrun_exec::runner::preview::preview(&ws, &parsed.plan, &analysis, &classifier)
         .map_err(|e| e.to_string())?;
     let untracked = git_out(ctx, &["ls-files", "--others", "--exclude-standard"])

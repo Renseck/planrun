@@ -5,7 +5,7 @@
 
 use planrun_exec::devready::has_pwsh_script;
 use planrun_exec::finding::{Finding, Severity as ExecSeverity};
-use planrun_exec::policy::{Decision, DefaultClassifier, Policy, Skip};
+use planrun_exec::policy::{Decision, DefaultClassifier, Policy, PolicyClass, Skip};
 use planrun_exec::preflight::{DryRun, Outcome};
 use planrun_model::{ActionKind, Plan, Task};
 use planrun_parse::{Diagnostic, Severity};
@@ -40,6 +40,10 @@ pub fn report(plan: &Plan, run: &DryRun, classifier: &DefaultClassifier, out: &m
             "DevReady classes: {}\n",
             classifier.devready().source()
         ));
+        out.push_str(&format!("Repo classes: {}\n", classifier.repo().source()));
+        for entry in classifier.inert() {
+            out.push_str(&format!("note: {}\n", entry.ignored()));
+        }
     }
     for path in &run.attribute_writes {
         out.push_str(&format!(
@@ -111,7 +115,8 @@ fn action_line(
         Outcome::NotRun => {
             counts.not_run += 1;
             let decision = Policy::default().decide(task, &a.action, &plan.source, classifier);
-            format!("not run; {}", decided(decision))
+            let repo = lowered(plan, &a.action.kind, classifier);
+            format!("not run; {}", decided(decision, repo))
         }
         Outcome::NotChecked => {
             counts.not_checked += 1;
@@ -129,9 +134,20 @@ fn action_line(
     ))
 }
 
-/// What the default policy (no `--auto`) would do with a script or commit.
-fn decided(decision: Decision) -> String {
+/// Whether a repo-file entry lowered a script's or commit's class (D101).
+fn lowered(plan: &Plan, kind: &ActionKind, classifier: &DefaultClassifier) -> bool {
+    let (ActionKind::RunScript(s) | ActionKind::Commit(s)) = kind else {
+        return false;
+    };
+    let found = classifier.explain(s.shell, plan.source.resolve(&s.body));
+    found.class != PolicyClass::Destructive && !found.repo.is_empty()
+}
+
+/// What the default policy (no `--auto`) would do with a script or commit; `repo` when a
+/// repo-file entry lowered its class (D101).
+fn decided(decision: Decision, repo: bool) -> String {
     match decision {
+        Decision::Ask(class) if repo => format!("would ask ({class:?}; repo file)"),
         Decision::Ask(class) => format!("would ask ({class:?})"),
         Decision::TypedYes => "typed yes (Destructive)".to_owned(),
         Decision::Skip(Skip::ExpectedFailure) => "skipped: expected failure".to_owned(),

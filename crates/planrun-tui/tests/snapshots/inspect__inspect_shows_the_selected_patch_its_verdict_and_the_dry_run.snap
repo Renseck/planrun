@@ -64,8 +64,8 @@ expression: screen(&mut core)
    0-35 fg/side, 36-36 fg/gut, 37-38 fg/well, 39-58 ok/well, 59-79 fg3/well, 80-106 fg2/well, 107-119 fg/well
 30                                        DevReady classes: 0.0.0-fixture
    0-35 fg/side, 36-36 fg/gut, 37-38 fg/well, 39-69 fg3/well, 70-119 fg/well
-31 
-   0-35 fg/side, 36-36 fg/gut, 37-119 fg/well
+31                                        Repo classes: none (no repo file)
+   0-35 fg/side, 36-36 fg/gut, 37-38 fg/well, 39-71 fg3/well, 72-119 fg/well
 32 
    0-35 fg/side, 36-36 fg/gut, 37-119 fg/well
 33 
