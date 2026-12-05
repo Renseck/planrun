@@ -193,6 +193,11 @@ impl DevReadyEffects {
         self.functions.is_empty()
     }
 
+    /// Whether the file lists `name` (lowercase).
+    pub(super) fn lists(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
+    }
+
     /// The class of a call of `name` (lowercase) with `args`, by DevReady's rules 2-6; `None`
     /// when the file does not list `name` (rule 1: the caller's unknown command).
     pub(super) fn verdict(&self, name: &str, args: &[Word]) -> Option<Verdict> {
