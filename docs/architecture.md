@@ -378,6 +378,15 @@ above and the Destructive-on-purpose list), so it only classes names planrun doe
 Without a usable file every DevReady call is unknown. The dry run, `run`, `resume` and the TUI
 name the source; the journal's `run` record keeps it.
 
+Rens' DevReady repo file classes a repository's own scripts (D101): `repo_file::for_plan` finds
+`~/.devready/repos/<name>.json` from the origin's key (no pwsh; `DEVREADY_REPOS_DIR` replaces the
+folder), and `DefaultClassifier::with_repo` carries its `classes`. An entry applies only to the
+exact command: `pwsh`/`powershell -NoProfile -File <relative path> <literal args>` just before
+the Destructive-on-purpose list, and a command that would otherwise be unknown after DevReady's
+file. A script that changes location, a block whose session is not at the root, and bash
+scripts get no repo classes. The dry run marks each step an entry lowered (`repo file`); the
+journal keeps the source and the entries.
+
 | Class | Examples |
 |---|---|
 | Read | `git status`, `diff`, `log`, `show`, `branch` (listing), `rev-parse`; `rg`; `Get-Content`, `Get-ChildItem`, `Select-String`, `Test-Path`, `Sort-Object`, `ConvertFrom-Json`, `Set-Location`; bash `cat`, `ls`, `head`, `grep`, `echo`, `test`; `replace … -DryRun`; DevReady functions whose effects are `read`, and any with its preview switch |

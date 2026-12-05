@@ -877,8 +877,8 @@ per format. The tables are Rust constants in `crates/planrun-exec/src/policy/hea
 - The local plans' scripts are classified by an ignored test in planrun-cli
   (`local_classes`), whose output stays in the terminal (D16).
 
-Amended by D72 (sed; xtask and repository scripts stay Destructive) and D100 (DevReady
-classes from the installed module).
+Amended by D72 (sed; xtask and repository scripts stay Destructive), D100 (DevReady
+classes from the installed module) and D101 (repo-file classes for exact repo-script commands).
 
 ## D69 `--auto`, and what P4 decides for P5
 
@@ -950,7 +950,8 @@ Amends D68.
   can do anything, deploys and releases included. Under `--auto modify` either would run
   unasked. D13 holds: a command whose effect the tables do not know is Destructive. In the six
   local plans these two account for 49 of the Destructive reasons; the question goes to the P6
-  handover with the dogfooding data.
+  handover with the dogfooding data. Amended by D101: Rens' repo file may class an exact
+  `pwsh -NoProfile -File <relative path>` line of one repository.
 
 ## D73 Interrupts and timeouts
 
@@ -1611,3 +1612,59 @@ so a DevReady release needs no step in planrun.
   script block.
 - Behaviour change against the 1.19.1 table: `depsclean -DryRun`, `dprune -DryRun`,
   `gprune -DryRun`, `jqpath` and `sha256` are Read.
+
+Amended by D101: Rens' repo file classes the exact `pwsh -NoProfile -File` form of a named head,
+and unknown commands after this file.
+
+## D101 Repo-file classes for exact repo-script commands
+
+Amends D68 (nested shells), D72 (repository scripts stay Destructive) and D100 (the built-in
+tables come first). Design: DevReady's `docs/superpowers/specs/2026-12-05-repo-classes-design.md`;
+the file's contract: DevReady's `docs/design/repo.md`. In the 19 journals of DevReady, the
+marketplace and planrun (2026-11-26 to 2026-12-04), all 160 typed-yes actions were Destructive,
+206 times for `pwsh` and 88 for `powershell`: a repository's own suites and generator.
+
+- **The file.** Rens' DevReady repo file, `~/.devready/repos/<name>.json`, local and never part
+  of a clone. Its optional `classes` maps an exact command (an *entry*) to `read`, `build`,
+  `modify` or `destructive`. A loosening is Rens' explicit choice for one repository.
+- **Two slots, nothing else** (`heads::pwsh`). An entry in the pwsh form, `pwsh`/`powershell
+  -NoProfile -File <relative path> [literal args]`, is checked just before the
+  `PWSH_DESTRUCTIVE` arm; an entry in the command form, only where the verdict would be
+  `unknown command`, after DevReady's file. Every other named head keeps its class: no entry
+  reaches git, cargo, `Remove-Item`, `Import-Module`, `Invoke-Expression`, a DevReady function the
+  effects file lists, or any other command the tables name. Such an entry is inert: it loads,
+  never matches, and the dry run, `run`, `resume` and the TUI note it.
+- **Exact match.** Every word literal (no variable, subexpression or splat), as many words; a
+  word is a parameter when it is bare and starts with `-`, and the kinds agree word by word;
+  parameters compare ignoring case and in full (no prefix, no `:value`); the pwsh form's path
+  with `\` and `/` as one; every other value exactly (`'03-*'` and `03-*` are one value). A path-
+  qualified head never gets here (D68). Bash scripts never use repo classes.
+- **Location.** An entry's path is relative to the root, so the repo classes are off for a
+  script that holds `Set-Location`, `Push-Location`, `Pop-Location` or an alias of them
+  (reason `repo classes off: the script changes location`), and for a block whose session's
+  working directory is not the root (the runner checks the last sentinel's directory; reason
+  `repo classes off: the session is not at the repository root`). The dry run assumes the root,
+  as it assumes scripts change no files.
+- **Finding the file** (`repo_file`), each time a plan with a pwsh script is looked at, without
+  pwsh: the key from `git config --get remote.origin.url` normalised as DevReady's repo.md says,
+  or `path:` and the main work tree's root (`rev-parse --git-common-dir`); the name from the key
+  (`path:` keys: `path_` and 16 hex of the SHA-256, so planrun-exec takes the workspace's `sha2`,
+  D9); the folder `DEVREADY_REPOS_DIR`, else `~/.devready/repos`. What planrun reads is strict
+  (`schema` 1, `key` equal to the computed key, every entry valid by the grammar, no entry twice
+  ignoring case); other fields are DevReady's and are ignored. Any error: no repo classes, and
+  the reason is the source line's `none (…)`. No file: behaviour as before.
+- **One key, two implementations.** DevReady owns `docs/design/repo-vectors.json` (URLs to keys,
+  keys to names, valid and invalid entries); planrun vendors it as
+  `tests/fixtures/devready-repo-vectors.json` with its SHA-256 in `repo_file_tests.rs`, runs
+  every vector, and compares the copy with the sibling clone (`PLANRUN_DEVREADY_CLONE`, else
+  `../DevReady`). Without the clone or its file the test writes a `SKIPPED:` line straight to
+  stderr, past libtest's capture, so it never passes silently.
+- **Visible.** The dry run, `run` and `resume` print `Repo classes: <key> from <path> (<n>
+  entries)` or `Repo classes: none (<why>)` after the DevReady line, and a note per inert entry;
+  the dry run marks a step an entry lowered, `would ask (Build; repo file)`. The TUI shows the
+  key in DRY RUN and the run's console, and ACTION names the entries. The journal's `run` record
+  keeps the source (`repo`, absent before P11 and for plans without a pwsh script); an
+  `action-start` keeps the entries that lowered its class; a resume whose source differs says
+  `Repo classes changed since the run started`.
+- **Tests never read Rens' files:** `Fixture::env` sets `DEVREADY_REPOS_DIR` to a folder of the
+  fixture's own, missing until a test writes it.
