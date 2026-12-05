@@ -249,6 +249,7 @@ impl App {
                 fingerprint,
                 result,
                 devready,
+                repo,
             } => {
                 let Some(inspect) = self.inspect.as_mut() else {
                     return Vec::new();
@@ -258,7 +259,7 @@ impl App {
                         Ok(dry) => Bg::Current(dry),
                         Err(e) => Bg::Failed(e),
                     };
-                    inspect.classifier = DefaultClassifier::new(devready);
+                    inspect.classifier = DefaultClassifier::with_repo(devready, repo);
                     inspect.classes_pending = false;
                 }
                 Vec::new()
@@ -308,7 +309,7 @@ impl App {
             return Vec::new();
         };
         match msg {
-            RunMsg::Started(devready) => run.started(devready),
+            RunMsg::Started(devready, repo) => run.started(devready, repo),
             RunMsg::Record(record) => {
                 if let Follow::Changes(task, paths) = run.record(now, &record) {
                     return vec![Effect::Job(Job::Changes { task, paths })];

@@ -12,7 +12,9 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use planrun_exec::finding::{Finding, Severity};
-use planrun_exec::policy::{Decision, DefaultClassifier, EffectsSource, Policy, PolicyClass};
+use planrun_exec::policy::{
+    Decision, DefaultClassifier, EffectsSource, Policy, PolicyClass, RepoSource,
+};
 use planrun_exec::preflight::{ActionReport, DryRun, Outcome};
 use planrun_model::{Action, ActionKind, PathOrigin, Plan, Shell};
 use planrun_parse::Parsed;
@@ -492,6 +494,9 @@ fn class_line(
             if !c.reasons.is_empty() {
                 text.push_str(": ");
                 text.push_str(&c.reasons.join("; "));
+            } else if !c.repo.is_empty() {
+                text.push_str(" · repo file: ");
+                text.push_str(&c.repo.join("; "));
             }
             (text, color)
         }
@@ -581,11 +586,82 @@ fn crumb_label(plan: &Plan, action: &Action) -> String {
     }
 }
 
+/// Where the repo file's classes came from, as the TUI shows it: the key and the number of
+/// entries, or why there are none (the CLI also names the file; D101).
+pub fn repo_source(source: &RepoSource) -> String {
+    match source {
+        RepoSource::Found { key, entries, .. } => {
+            let s = if *entries == 1 { "y" } else { "ies" };
+            format!("{key} ({entries} entr{s})")
+        }
+        missing => missing.to_string(),
+    }
+}
+
 /// Where DevReady's classes came from, as the TUI shows it: the version, or why there are none
 /// (the CLI also names the file; D100).
 pub fn devready_source(source: &EffectsSource) -> String {
     match source {
         EffectsSource::Found { version, .. } => version.clone(),
         missing => missing.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod repo_tests {
+    //! D101 in Inspect: the source as the TUI shows it, and ACTION's class line naming the
+    //! entries that classed a script.
+
+    use std::sync::Arc;
+
+    use planrun_exec::policy::{DefaultClassifier, RepoClasses, RepoSource};
+    use planrun_parse::{Registry, parse_plan};
+
+    use super::{class_line, repo_source};
+    use crate::theme::Token;
+
+    const PLAN: &str = "# P
+
+### Task 1: t
+
+- [ ] **Step 1: s**
+
+Run: `pwsh -NoProfile -File t.ps1`
+Expected: passes
+
+## End
+";
+
+    #[test]
+    fn the_source_is_the_key_and_the_entries() {
+        let found = RepoSource::Found {
+            key: "github.com/renseck/greeter".to_owned(),
+            path: "C:/h/x.json".to_owned(),
+            entries: 1,
+        };
+        assert_eq!(repo_source(&found), "github.com/renseck/greeter (1 entry)");
+        let missing = RepoSource::Missing {
+            why: "no repo file".to_owned(),
+        };
+        assert_eq!(repo_source(&missing), "none (no repo file)");
+    }
+
+    #[test]
+    fn the_class_line_names_the_entry() {
+        let registry = Registry::with_builtins().unwrap_or_else(|e| panic!("{e}"));
+        let plan = parse_plan(&registry, "p.md", PLAN.as_bytes(), Some("superpowers"))
+            .unwrap_or_else(|d| panic!("{:?}", d.error_codes()))
+            .plan;
+        let text =
+            r#"{ "schema": 1, "key": "k", "classes": { "pwsh -NoProfile -File t.ps1": "build" } }"#;
+        let repo = RepoClasses::parse(text, "k.json", "k").unwrap_or_else(|e| panic!("{e}"));
+        let classifier = DefaultClassifier::with_repo(Arc::default(), Arc::new(repo));
+        let task = &plan.tasks[0];
+        let action = &task.steps[0].actions[0];
+        let (line, color) = class_line(&plan, task, action, &classifier, false);
+        assert_eq!(line, "Build · repo file: pwsh -NoProfile -File t.ps1");
+        assert_eq!(color, Token::Fg2);
+        let (bare, _) = class_line(&plan, task, action, &DefaultClassifier::default(), false);
+        assert_eq!(bare, "Destructive: `pwsh`");
     }
 }

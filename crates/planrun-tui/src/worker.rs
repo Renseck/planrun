@@ -9,19 +9,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
-use planrun_exec::devready;
 use planrun_exec::journal::{self, Journal, Observer, Record, Seam};
 use planrun_exec::lock;
-use planrun_exec::policy::{DevReadyEffects, Policy, PolicyClass};
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, Policy, PolicyClass, RepoClasses};
 use planrun_exec::runner::resume::{Analysis, analyse};
 use planrun_exec::runner::{Finished, RunConfig, Runner};
 use planrun_exec::shell::{OutLine, SessionConfig};
 use planrun_exec::ui::{Position, Question, Reply, Ui};
 use planrun_exec::workspace::Workspace;
+use planrun_exec::{devready, repo_file};
 use planrun_parse::Parsed;
 
 use crate::app::Msg;
-use crate::inspect::devready_source;
+use crate::inspect::{devready_source, repo_source};
 use crate::jobs::Context;
 
 /// Builds an extra journal observer on the worker thread (the tests' crash seam, D93).
@@ -48,8 +48,8 @@ pub struct RunRequest {
 /// What the worker tells the render thread.
 pub enum RunMsg {
     /// The run took the lock and opened its journal; it classifies with these DevReady classes
-    /// (D100).
-    Started(Arc<DevReadyEffects>),
+    /// (D100) and repo classes (D101).
+    Started(Arc<DevReadyEffects>, Arc<RepoClasses>),
     /// A journal record was appended.
     Record(Record),
     /// A step's commit wrote its n-th path.
@@ -170,7 +170,14 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         ..ctx.session()
     };
     let devready = devready::for_plan(&request.parsed.plan, &session);
-    let notes = devready_notes(&request.parsed.plan, &devready, analysis.as_ref());
+    let repo = repo_file::for_plan(&request.parsed.plan, &session);
+    let mut notes = devready_notes(&request.parsed.plan, &devready, analysis.as_ref());
+    notes.extend(repo_notes(
+        &request.parsed.plan,
+        &devready,
+        &repo,
+        analysis.as_ref(),
+    ));
     let config = RunConfig {
         plan_path,
         policy,
@@ -178,9 +185,10 @@ fn run(request: RunRequest, ctx: &Context, tx: Sender<Msg>) -> Result<Finished, 
         to: None,
         session,
         devready,
-        repo: Arc::default(),
+        repo,
     };
-    let _ = tx.send(Msg::Run(RunMsg::Started(config.devready.clone())));
+    let started = RunMsg::Started(config.devready.clone(), config.repo.clone());
+    let _ = tx.send(Msg::Run(started));
     for note in notes {
         let _ = tx.send(Msg::Run(RunMsg::Status(note)));
     }
@@ -213,6 +221,34 @@ fn devready_notes(
             "DevReady classes changed since the run started: {} → {}",
             devready_source(was),
             devready_source(now)
+        ));
+    }
+    notes
+}
+
+/// The console's lines about the repo file's classes (D101): where they came from, every entry
+/// that never matches, and whether a resumed run started with others. None when the plan has no
+/// pwsh script.
+fn repo_notes(
+    plan: &planrun_model::Plan,
+    devready: &Arc<DevReadyEffects>,
+    repo: &Arc<RepoClasses>,
+    analysis: Option<&Analysis>,
+) -> Vec<String> {
+    if !devready::has_pwsh_script(plan) {
+        return Vec::new();
+    }
+    let now = repo.source();
+    let mut notes = vec![format!("Repo classes: {}", repo_source(now))];
+    let classifier = DefaultClassifier::with_repo(devready.clone(), repo.clone());
+    notes.extend(classifier.inert().iter().map(|e| e.ignored()));
+    if let Some(was) = analysis.and_then(|a| a.run.repo.as_ref())
+        && was != now
+    {
+        notes.push(format!(
+            "Repo classes changed since the run started: {} → {}",
+            repo_source(was),
+            repo_source(now)
         ));
     }
     notes

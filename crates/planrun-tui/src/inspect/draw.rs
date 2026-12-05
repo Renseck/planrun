@@ -413,6 +413,11 @@ impl Inspect {
         if has_pwsh_script(plan) {
             let source = devready_source(self.classifier.devready().source());
             lines.push(DryLine::Note(format!("DevReady classes: {source}")));
+            let repo = repo_source(self.classifier.repo().source());
+            lines.push(DryLine::Note(format!("Repo classes: {repo}")));
+            for entry in self.classifier.inert() {
+                lines.push(DryLine::Note(entry.ignored()));
+            }
         }
         lines
     }

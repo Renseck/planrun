@@ -15,7 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use planrun_exec::journal::{At, Outcome, Record};
-use planrun_exec::policy::{DefaultClassifier, DevReadyEffects};
+use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, RepoClasses};
 use planrun_exec::runner::Finished;
 use planrun_exec::shell::{OutLine, Stream};
 use planrun_exec::ui::{Question, Reply};
@@ -280,10 +280,10 @@ impl Run {
         });
     }
 
-    /// The run started, classifying with `devready`.
-    pub fn started(&mut self, devready: Arc<DevReadyEffects>) {
+    /// The run started, classifying with `devready` and `repo`.
+    pub fn started(&mut self, devready: Arc<DevReadyEffects>, repo: Arc<RepoClasses>) {
         self.phase = Phase::Executing;
-        self.classifier = DefaultClassifier::new(devready);
+        self.classifier = DefaultClassifier::with_repo(devready, repo);
     }
 
     /// The run ended.
