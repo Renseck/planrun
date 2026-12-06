@@ -21,7 +21,7 @@ error[bad-path]: `../outside.rs` has a `.`, `..` or empty segment
 planrun: tests/corpus/invalid/bad-path.md: 1 error
 
 ==== bad-task-heading.md
-error[bad-task-heading]: a level-3 heading among the tasks that is not a task: it does not match `^(?P<id>(?P<phase>P\d+[a-z]?(?:-\d+)?)-T(?P<ord>\d+)): (?P<title>.+)$`
+error[bad-task-heading]: a level-3 heading among the tasks that is not a task: it does not match `^(?P<id>(?P<phase>[A-Z]\d+[a-z]?(?:-\d+)?)-T(?P<ord>\d+)): (?P<title>.+)$`
   --> tests/corpus/invalid/bad-task-heading.md:24:1
    |
 24 | ### P1-T2 b
@@ -145,7 +145,7 @@ error[expected-without-script]: an expectation with no script directly before it
 planrun: tests/corpus/invalid/expected-without-script.md: 1 error
 
 ==== manifest-item.md
-error[manifest-item]: a manifest item that does not match `^(?P<change>Create|Modify|Delete) `(?P<paths>[^`]+)`(?: \(.+\))?$`
+error[manifest-item]: a manifest item that does not match `^(?P<change>Create|Modify|Delete|Generated) `(?P<paths>[^`]+)`(?: \(blob `(?P<blob>[0-9a-f]{40})`\)| \(.+\))?$`
   --> tests/corpus/invalid/manifest-item.md:14:1
    |
 14 | - Rename `src/a.rs`
