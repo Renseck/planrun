@@ -8,6 +8,7 @@ mod e2e;
 mod list;
 mod render;
 mod run;
+mod scratch;
 mod ui;
 mod update;
 mod view;
@@ -129,6 +130,13 @@ enum Command {
         /// given (D97).
         plans_dir: Option<PathBuf>,
     },
+    /// The scratch area that `planrun generate` reads from (D107): a clone per plan, outside the
+    /// repository.
+    Scratch {
+        /// What to do.
+        #[command(subcommand)]
+        action: ScratchAction,
+    },
     /// Install the latest GitHub release over this executable when it is newer (D83).
     Update {
         /// Report whether a newer release exists; change nothing.
@@ -137,10 +145,42 @@ enum Command {
     },
 }
 
+/// `planrun scratch` (D107).
+#[derive(Debug, Subcommand)]
+enum ScratchAction {
+    /// Clone the current directory's repository into the scratch area for a plan; writes
+    /// nothing into the repository.
+    New {
+        /// The plan stem (the plan's file name without `.md`).
+        plan: String,
+        /// The commit the clone starts at.
+        #[arg(long, default_value = "HEAD")]
+        base: String,
+    },
+    /// Every scratch: its plan, state, size, base and origin. Changes nothing.
+    List,
+    /// Remove scratches, build caches included: a preview unless `--apply`; nothing is selected
+    /// without a filter.
+    Prune {
+        /// Only this plan stem.
+        #[arg(long)]
+        plan: Option<String>,
+        /// Only scratches whose plan's journal holds a completed run.
+        #[arg(long)]
+        executed: bool,
+        /// Only scratches made more than this many days ago.
+        #[arg(long)]
+        older_than: Option<u64>,
+        /// Remove them; without it, only list them.
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
 /// Exit codes: 0 fine, 1 the plan has errors or the run stopped, 2 a usage or I/O problem.
-const OK: u8 = 0;
-const PLAN_ERRORS: u8 = 1;
-const USAGE: u8 = 2;
+pub(crate) const OK: u8 = 0;
+pub(crate) const PLAN_ERRORS: u8 = 1;
+pub(crate) const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
     update::cleanup_beside_current_exe();
@@ -226,6 +266,23 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         Command::Update { check } => update::run(*check, &mut out),
+        Command::Scratch { action } => match action {
+            ScratchAction::New { plan, base } => scratch::new(plan, base, &mut out),
+            ScratchAction::List => scratch::list(&mut out),
+            ScratchAction::Prune {
+                plan,
+                executed,
+                older_than,
+                apply,
+            } => {
+                let selection = planrun_exec::scratch::Selection {
+                    plan: plan.clone(),
+                    executed: *executed,
+                    older_than_days: *older_than,
+                };
+                scratch::prune(&selection, *apply, &mut out)
+            }
+        },
         Command::Tui { plans_dir } => tui(plans_dir.clone(), &mut out),
     };
     if code == OK {

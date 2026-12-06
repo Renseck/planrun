@@ -244,3 +244,38 @@ fn an_edit_after_generate_and_a_changed_prose_file_are_warnings() {
     let (_, out) = planrun(&[&args[..], &[&*prose.to_string_lossy()]].concat());
     assert!(!out.contains("prose-changed"), "{out}");
 }
+
+/// Runs `planrun args…` in the fixture with its environment (its scratch area, D107).
+fn planrun_fixture(f: &Fixture, args: &[&str]) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(args)
+        .current_dir(f.path())
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", no_user_config())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), text)
+}
+
+#[test]
+fn scratch_new_list_and_prune_with_a_preview_first() {
+    let f = Fixture::greeter(false);
+    let (code, out) = planrun_fixture(&f, &["scratch", "new", "p1-greet"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("prose file"), "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "list"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("p1-greet  new  "), "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune"]);
+    assert_eq!(code, 2, "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune", "--plan", "p1-greet"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("would remove"), "{out}");
+    assert!(f.scratch_area().read_dir().map_or(0, Iterator::count) == 1);
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune", "--plan", "p1-greet", "--apply"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("removed"), "{out}");
+    assert!(f.scratch_area().read_dir().map_or(0, Iterator::count) == 0);
+}
