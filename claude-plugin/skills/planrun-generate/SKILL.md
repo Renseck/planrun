@@ -26,7 +26,8 @@ tree gets one file: the plan. The commands and their agent modes are in the plan
    `crates/planrun-generate/src/prose.rs` in planrun's repository (D105).
 5. **Generate**, in Rens' repository:
    `planrun generate <base>..HEAD --scratch <plan stem> -o <plan path> --json`.
-   After a review fix: the same with `--since <plan path>`. After a crash: `--resume`.
+   After a review fix: the same with `--since <plan path>`. After a crash, or a failed run
+   generated with `--keep-run`: `--resume`. The run folder goes when the run ends (D114).
 6. **Check and stop**: `planrun check <plan path>` must pass. Hand over the plan path, its line
    count and the verdict; Rens reviews and executes it.
 

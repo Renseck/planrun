@@ -63,6 +63,8 @@ pub struct Request {
     pub resume: bool,
     /// Run the plan; false writes a `verified=no` draft (`--no-replay`).
     pub replay: bool,
+    /// Keep the run folder when the run fails (`--keep-run`, D114).
+    pub keep_run: bool,
     /// Extra environment for git and the shells (tests: the fixture's).
     pub env: Vec<(OsString, OsString)>,
 }
@@ -82,8 +84,60 @@ fn stem(output: &Path) -> String {
         .map_or_else(|| "plan".to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
-/// Writes the plan for `request`, or says why not. `status` gets progress lines.
+/// Writes the plan for `request`, or says why not. `status` gets progress lines. The run folder
+/// goes when the run ends, whatever the verdict, unless the run failed and `keep_run` asks to
+/// keep it; a folder that cannot be removed is a warning, never the run's failure (D114).
 pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Result<Verdict, GenerateError> {
+    let result = generate_once(request, status);
+    let run_dir = request.scratch.run_dir(&stem(&request.output));
+    if !run_dir.exists() {
+        return result;
+    }
+    if result.is_err() && request.keep_run {
+        status(&format!(
+            "planrun: kept the run folder {} (--keep-run); `generate --resume` goes on from it",
+            run_dir.display()
+        ));
+        return result;
+    }
+    match remove_run(&request.scratch.clone_dir(), &run_dir, &request.env) {
+        Ok(()) if result.is_err() => status(&format!(
+            "planrun: removed the run folder {}; --keep-run keeps a failed run's folder for \
+             --resume",
+            run_dir.display()
+        )),
+        Ok(()) => {}
+        Err(e) => status(&format!(
+            "planrun: warning: the run folder {} was not removed ({e}); `planrun scratch prune` \
+             removes it with the scratch",
+            run_dir.display()
+        )),
+    }
+    result
+}
+
+/// Removes the run's worktree through git, then the run folder (D114).
+pub fn remove_run(
+    clone: &Path,
+    run_dir: &Path,
+    env: &[(OsString, OsString)],
+) -> Result<(), String> {
+    let git = Git::new(clone, env.to_vec());
+    let worktree = run_dir.join("wt");
+    if worktree.exists() {
+        let wt = worktree.to_string_lossy().into_owned();
+        git.run(&["worktree", "remove", "--force", &wt], None, &[])
+            .map_err(|e| e.to_string())?;
+    }
+    git.run(&["worktree", "prune"], None, &[])
+        .map_err(|e| e.to_string())?;
+    std::fs::remove_dir_all(run_dir).map_err(|e| e.to_string())
+}
+
+fn generate_once(
+    request: &Request,
+    status: &mut dyn FnMut(&str),
+) -> Result<Verdict, GenerateError> {
     let clone = request.scratch.clone_dir();
     let git = Git::new(&clone, request.env.clone());
     let base = history::resolve(&git, &request.base)?;
@@ -344,7 +398,8 @@ fn prepare(
         if !same || !worktree.exists() {
             return Err(run_error(
                 "--resume: no interrupted run of this draft (the commits or the prose file \
-                 changed); generate without --resume",
+                 changed, or the failed run's folder was removed: keep it with --keep-run); \
+                 generate without --resume",
             ));
         }
         return Ok(());

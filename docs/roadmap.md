@@ -217,6 +217,12 @@ characters (D113): the default scratch root works for planrun itself. Then the v
 (generate, scratch, capabilities, the plugin and its guard). Plan:
 `docs/plans/2026-12-06-p14-release.md`, generated under the default scratch root.
 
+## P15 — The run folder goes when the run ends
+
+`generate` removes its run folder when the run ends, whatever the verdict; `--keep-run` keeps a
+failed run's folder for `--resume`; a folder that cannot be removed is a warning (D114). Then
+0.4.1. Plan: `docs/plans/2026-12-06-p15-run-cleanup.md`.
+
 ## Backlog
 
 - **A mismatch without its reason (bug, first).** A script exited 0 with the expected output,
@@ -229,14 +235,6 @@ characters (D113): the default scratch root works for planrun itself. Then the v
   `71 passed`) and a literal `...` (three dots, not `…`). Suspects: the literal dots and the
   backticked fragments matched against the output. Fix both the cause and the journal: a failed
   expectation records which one missed and why.
-- **`generate` leaves its run behind.** After a verified run, the run folder `<scratch>/r/<8 hex>`
-  (D113) keeps the worktree and its build output until the next run of the stem or `scratch
-  prune`: 7.1 GB for P14, removed by hand on 2026-12-06 (`git worktree remove --force`, then the
-  folder). Automate it: once `-o` is written, `generate` removes the worktree through git
-  (`worktree remove --force`, `worktree prune`) and the folder, keeping only a small record
-  (the draft or the verdict) so `scratch list` still reports the scratch as generated. A failed
-  or stopped run keeps everything, since `--resume` needs it. A test: after a verified
-  `generate`, no worktree is registered in the clone and `r/<8 hex>` holds no `wt`.
 - **Retry re-runs a non-idempotent script.** Retrying a failed step re-runs the whole script; a
   script that ends in `git commit` then fails with nothing to commit. Partly an authoring fix:
   plans keep `git commit` in its own step, separate from verification, so retrying a verify step

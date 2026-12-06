@@ -170,6 +170,9 @@ enum Command {
         /// Write a draft without running it (`verified=no`).
         #[arg(long)]
         no_replay: bool,
+        /// Keep the run folder when the run fails, for `--resume` (D114); removed otherwise.
+        #[arg(long)]
+        keep_run: bool,
         /// Print the verdict as one line of JSON.
         #[arg(long)]
         json: bool,
@@ -371,6 +374,7 @@ fn main() -> ExitCode {
             since,
             resume,
             no_replay,
+            keep_run,
             json,
         } => generate::generate(
             &generate::Args {
@@ -380,6 +384,7 @@ fn main() -> ExitCode {
                 since: since.clone(),
                 resume: *resume,
                 no_replay: *no_replay,
+                keep_run: *keep_run,
                 json: *json,
             },
             &mut out,

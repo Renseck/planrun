@@ -1865,6 +1865,8 @@ skill's command list from clap's tree. Modes: safe for `list`, `check`, `show`, 
 
 ## D113 `generate`'s run beside the clone, and Windows' path limit
 
+Amended by D114 (the run folder goes when the run ends).
+
 Amends D105 and D107. P13 was the first generated plan. Under the default scratch root, its run's
 worktree (`<scratch>/clone/.git/planrun/generate/<stem>/wt`, 141 characters) plus planrun's
 longest tracked path (125) came to 267 characters, past Windows' 260, and `git worktree add`
@@ -1893,3 +1895,24 @@ failed (`Filename too long`).
   Windows, an `e2e` generate under a `LOCALAPPDATA` of the fixture's own runs a tracked path that
   puts a file 236 characters deep in the worktree (262 in the old layout), and refuses one at
   241 before any run folder exists.
+
+## D114 The run folder goes when the run ends
+
+Amends D113. D113 kept `<scratch>/r/<8 hex>` after the run until the next run of the stem or
+`planrun scratch prune`. Every plan has a new stem, so each one left its worktree and build
+output behind: 7.1 GB for P14.
+
+- **`generate` removes the run folder when the run ends, whatever the verdict.** The worktree
+  goes through git (`worktree remove --force`, then `worktree prune`), then the folder. Nothing in
+  it is needed afterwards: the verdict, the blob ids and the summary lines are in the plan or the
+  JSON verdict. `r/` itself stays, empty, so `scratch list` still counts the scratch as generated.
+- **`--keep-run`** keeps a failed run's folder, for `--resume`. Never by default: failed runs are
+  where disk use piles up. Without it, a failed run's folder goes too and its path is printed with
+  the error; `--resume` then refuses and names `--keep-run`. A run killed before it ends (a
+  crash) leaves its folder, and `--resume` goes on from it as before.
+- **A folder that cannot be removed** (a file held open, for example by a daemon a build step
+  started) is a warning with its path; `generate` exits with the run's own code.
+  `planrun scratch prune` removes it with the scratch.
+- **Tests (e2e):** after a passing `generate`, `r/` is empty and the clone has no other worktree;
+  a failed run without `--keep-run` leaves no folder and `--resume` names the flag; with
+  `--keep-run` the folder stays, and `--resume` passes and then removes it.

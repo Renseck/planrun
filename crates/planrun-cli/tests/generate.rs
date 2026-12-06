@@ -160,6 +160,16 @@ fn a_generated_plan_runs_unattended_to_the_verified_blobs() {
     assert!(text.contains("- Create `src/greet.rs` (blob `"), "{text}");
     assert!(text.contains("committed P1-T2"), "{text}");
     assert!(text.contains("gate exit code: 0"), "{text}");
+    assert_eq!(
+        runs(&f.scratch_area()),
+        Some(0),
+        "D114: the run folder is removed"
+    );
+    assert_eq!(
+        worktrees(&f, &clone),
+        1,
+        "D114: the run's worktree is pruned"
+    );
     let (code, out) = planrun(&f, f.path(), &["check", &plan]);
     assert_eq!(code, 0, "{out}");
     git(&f, f.path(), &["add", "--", &plan]);
@@ -199,15 +209,43 @@ fn resume_goes_on_after_a_stop() {
     let range = format!("{base}..HEAD");
     let plan = plan_path();
     let args = ["generate", &range, "--scratch", STEM, "-o", &plan];
+    // D114: a failed run's folder goes by default, and its path is printed.
     let (code, out) = planrun(&f, f.path(), &args);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("the run stopped"), "{out}");
+    assert!(out.contains("removed the run folder"), "{out}");
+    assert_eq!(runs(&f.scratch_area()), Some(0), "{out}");
+    let (code, out) = planrun(&f, f.path(), &[&args[..], &["--resume"]].concat());
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("--keep-run"), "{out}");
+    // With --keep-run it stays for --resume, which removes it once the run passed.
+    let keep = [&args[..], &["--keep-run"]].concat();
+    let (code, out) = planrun(&f, f.path(), &keep);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("kept the run folder"), "{out}");
+    assert_eq!(runs(&f.scratch_area()), Some(1), "{out}");
     assert!(!f.path().join(&plan).exists());
     std::fs::remove_file(&flag).unwrap_or_else(|e| panic!("{e}"));
     let (code, out) = planrun(&f, f.path(), &[&args[..], &["--resume"]].concat());
     assert_eq!(code, 0, "{out}");
     let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
     assert!(text.contains(" verified=yes "), "{text}");
+    assert_eq!(runs(&f.scratch_area()), Some(0), "{out}");
+}
+
+/// How many run folders the fixture's scratch for [`STEM`] holds under `r/` (D113, D114);
+/// `None` without `r/`.
+fn runs(area: &Path) -> Option<usize> {
+    let dir = area.join(format!("repo-{STEM}")).join("r");
+    std::fs::read_dir(dir).ok().map(|d| d.count())
+}
+
+/// How many worktrees the clone has registered, its own included.
+fn worktrees(f: &Fixture, clone: &Path) -> usize {
+    git(f, clone, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter(|l| l.starts_with("worktree "))
+        .count()
 }
 
 #[test]
@@ -442,13 +480,13 @@ fn the_default_root_runs_a_long_tracked_path_beside_the_clone() {
     let (code, out) = planrun_env(&f, f.path(), &args, &extra);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"ok\":true"), "{out}");
-    let runs = area.join(format!("repo-{STEM}")).join("r");
     let before = area
         .join(format!("repo-{STEM}"))
         .join("clone")
         .join(".git")
         .join("planrun");
-    assert!(runs.is_dir(), "no run folder beside the clone");
+    // The run went beside the clone and was removed when it ended (D114).
+    assert_eq!(runs(&area), Some(0), "no emptied r/ beside the clone");
     assert!(
         !before.join("generate").exists(),
         "the run is still inside the clone"

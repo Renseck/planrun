@@ -25,6 +25,8 @@ pub struct Args {
     pub resume: bool,
     /// `--no-replay`.
     pub no_replay: bool,
+    /// `--keep-run`.
+    pub keep_run: bool,
     /// `--json`.
     pub json: bool,
 }
@@ -51,6 +53,7 @@ pub fn generate(args: &Args, out: &mut String) -> u8 {
         since: args.since.clone(),
         resume: args.resume,
         replay: !args.no_replay,
+        keep_run: args.keep_run,
         env: Vec::new(),
     };
     let result = run::generate(&request, &mut |line| eprintln!("{line}"));
