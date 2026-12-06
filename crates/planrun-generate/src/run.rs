@@ -42,6 +42,7 @@ use crate::GenerateError;
 use crate::build::{self, Built, BuiltTask, Inputs};
 use crate::history;
 use crate::prose::{self, Prose};
+use crate::since;
 use crate::verdict::{TaskVerdict, Verdict};
 
 /// What `planrun generate` was asked.
@@ -127,24 +128,83 @@ pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Result<Verdi
         ));
         return Ok(verdict(request, &built, &[], false, 0, None));
     }
-    prepare(
-        &git,
-        &run_dir,
-        &worktree,
-        &draft_path,
-        &draft_text,
-        &base,
-        request.resume,
-    )?;
-    let ran = run(request, &draft, &draft_path, &worktree, &built, status)?;
+    let classes = session(&clone, &request.env);
+    let classifier = DefaultClassifier::with_repo(
+        devready::for_plan(&draft, &classes),
+        repo_file::for_plan(&draft, &classes),
+    );
+    let fingerprints = fingerprints(&git, &built, &prose, &classifier)?;
+    let previous = match &request.since {
+        Some(path) => Some(since::read(&registry, path, &base)?),
+        None => None,
+    };
+    let ids: Vec<String> = built.tasks.iter().map(|t| t.id.clone()).collect();
+    let reused = previous
+        .as_ref()
+        .map_or(0, |p| since::reusable(p, &ids, &fingerprints));
+    let start = built.tasks[..reused]
+        .iter()
+        .rev()
+        .find_map(|t| t.commit.as_ref().map(|c| c.id.clone()))
+        .unwrap_or_else(|| base.clone());
+    let ran = if reused == built.tasks.len() {
+        status("planrun: every task is unchanged since the previous plan; nothing runs");
+        Ran {
+            outputs: HashMap::new(),
+            skipped: Vec::new(),
+            acknowledged: Vec::new(),
+            devready: devready::for_plan(&draft, &classes),
+        }
+    } else {
+        prepare(
+            &git,
+            &run_dir,
+            &worktree,
+            &draft_path,
+            &draft_text,
+            &start,
+            request.resume,
+        )?;
+        if reused > 0 {
+            status(&format!(
+                "planrun: {reused} leading tasks are unchanged since the previous plan; the run \
+                 starts at {}",
+                built.tasks[reused].id
+            ));
+        }
+        let from = (reused > 0).then_some(reused);
+        run(
+            request,
+            &draft,
+            &draft_path,
+            &worktree,
+            &built,
+            from,
+            status,
+        )?
+    };
     let mut recorded = draft.clone();
-    record_blobs(&git, &worktree, &built, &mut recorded, &request.env)?;
-    record_lines(&mut recorded, &ran.outputs, &prose.summary());
-    let fingerprints = fingerprints(&git, &built, &prose, &ran.classifier)?;
+    record_blobs(
+        &git,
+        &worktree,
+        &built,
+        &mut recorded,
+        &start,
+        reused,
+        &request.env,
+    )?;
+    let previous_lines = previous.as_ref().map(since::lines).unwrap_or_default();
+    record_lines(
+        &mut recorded,
+        &ran.outputs,
+        &previous_lines,
+        reused,
+        &prose.summary(),
+    );
     let marker = GeneratedMarker {
         verified: true,
         tasks: fingerprints.iter().map(|f| f.as_str().into()).collect(),
-        reused: 0,
+        reused: u32::try_from(reused).unwrap_or(u32::MAX),
         ..built
             .plan
             .marker
@@ -161,6 +221,19 @@ pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Result<Verdi
     final_plan
         .intro
         .push_str(&note(&built, &base, &head, &ran, devready.as_deref()));
+    if reused > 0 {
+        let since = request
+            .since
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        final_plan.intro.push_str(&format!(
+            "\nTasks {} to {} are unchanged since `{since}` (same commits, prose and classes): \
+             their results come from its run.\n",
+            built.tasks[0].id,
+            built.tasks[reused - 1].id
+        ));
+    }
     let text = write::assay(&final_plan);
     let read_back = parse(&registry, &request.output, &text)?;
     if write::normalize(&read_back) != write::normalize(&recorded) {
@@ -170,7 +243,17 @@ pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Result<Verdi
     }
     write_plan(&request.output, &text)?;
     status(&format!("planrun: wrote {}", request.output.display()));
-    let mut verdict = verdict(request, &built, &fingerprints, true, 0, devready);
+    let mut verdict = verdict(
+        request,
+        &built,
+        &fingerprints,
+        true,
+        u32::try_from(reused).unwrap_or(u32::MAX),
+        devready,
+    );
+    for t in verdict.tasks.iter_mut().take(reused) {
+        t.reused = true;
+    }
     for t in &mut verdict.tasks {
         t.skipped = built
             .tasks
@@ -281,13 +364,12 @@ fn prepare(
 }
 
 /// What the run left: each script's output by (task id, step, action), the steps skipped and
-/// acknowledged, and the classes it ran under.
+/// acknowledged, and DevReady's classes.
 struct Ran {
     outputs: HashMap<(String, usize, usize), Vec<String>>,
     skipped: Vec<String>,
     acknowledged: Vec<String>,
     devready: Arc<DevReadyEffects>,
-    classifier: DefaultClassifier,
 }
 
 #[derive(Default)]
@@ -296,12 +378,14 @@ struct Capture {
     outputs: HashMap<(String, usize, usize), Vec<String>>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     request: &Request,
     plan: &Plan,
     draft_path: &Path,
     worktree: &Path,
     built: &Built,
+    from: Option<usize>,
     status: &mut dyn FnMut(&str),
 ) -> Result<Ran, GenerateError> {
     let ws =
@@ -335,7 +419,6 @@ fn run(
     let session = session(ws.root(), &request.env);
     let devready = devready::for_plan(plan, &session);
     let repo = repo_file::for_plan(plan, &session);
-    let classifier = DefaultClassifier::with_repo(devready.clone(), repo.clone());
     let policy = Policy::new(
         &[PolicyClass::Read, PolicyClass::Build, PolicyClass::Modify],
         false,
@@ -348,7 +431,7 @@ fn run(
     let config = RunConfig {
         plan_path,
         policy,
-        from: None,
+        from,
         to: None,
         session,
         devready: devready.clone(),
@@ -384,7 +467,6 @@ fn run(
         skipped,
         acknowledged,
         devready,
-        classifier,
     })
 }
 
@@ -534,23 +616,28 @@ impl Ui for GenerateUi<'_> {
     fn shell(&mut self) {}
 }
 
-/// Each task path's blob, from the source commit, after checking the run produced it (D105).
+/// Each task path's blob, from the source commit, after checking the run produced it (D105). The
+/// first `reused` tasks did not run: their blobs are their commits' (`--since`).
 fn record_blobs(
     git: &Git,
     worktree: &Path,
     built: &Built,
     recorded: &mut Plan,
+    start: &str,
+    reused: usize,
     env: &[(OsString, OsString)],
 ) -> Result<(), GenerateError> {
+    for (ti, task) in built.tasks.iter().enumerate().take(reused) {
+        if let Some(source) = &task.commit {
+            source_blobs(git, &source.id, recorded, ti)?;
+        }
+    }
+    if reused == built.tasks.len() {
+        return Ok(());
+    }
     let wt = Git::new(worktree, env.to_vec());
-    let base = built
-        .plan
-        .marker
-        .as_ref()
-        .map(|m| m.base.to_string())
-        .unwrap_or_default();
     let list = wt.run(
-        &["rev-list", "--reverse", &format!("{base}..HEAD")],
+        &["rev-list", "--reverse", &format!("{start}..HEAD")],
         None,
         &[],
     )?;
@@ -562,6 +649,7 @@ fn record_blobs(
         .tasks
         .iter()
         .enumerate()
+        .skip(reused)
         .filter(|(_, t)| t.commit.is_some())
         .collect();
     if executed.len() != with_commits.len() {
@@ -595,6 +683,27 @@ fn record_blobs(
             let id = want.ok_or_else(|| run_error(format!("`{path}` is absent in the commit")))?;
             entry.blob = Some(ObjectId::parse(&id).map_err(|e| run_error(e.to_string()))?);
         }
+    }
+    Ok(())
+}
+
+/// The blobs of task `ti`'s file entries as commit `commit` holds them.
+fn source_blobs(
+    git: &Git,
+    commit: &str,
+    recorded: &mut Plan,
+    ti: usize,
+) -> Result<(), GenerateError> {
+    for entry in &mut recorded.tasks[ti].manifest.entries {
+        let ManifestPath::File(path) = &entry.path else {
+            continue;
+        };
+        if entry.change == ChangeKind::Delete {
+            continue;
+        }
+        let id = history::blob_id(git, commit, path.as_str())?
+            .ok_or_else(|| run_error(format!("`{path}` is absent in {commit}")))?;
+        entry.blob = Some(ObjectId::parse(&id).map_err(|e| run_error(e.to_string()))?);
     }
     Ok(())
 }
@@ -633,13 +742,16 @@ pub fn summary(output: &[String], patterns: &[String]) -> String {
     kept
 }
 
-/// Each script's summary lines into its expectation.
+/// Each script's summary lines into its expectation; the first `reused` tasks take the previous
+/// plan's (`--since`).
 fn record_lines(
     recorded: &mut Plan,
     outputs: &HashMap<(String, usize, usize), Vec<String>>,
+    previous: &HashMap<(String, usize, usize), String>,
+    reused: usize,
     patterns: &[String],
 ) {
-    for task in &mut recorded.tasks {
+    for (ti, task) in recorded.tasks.iter_mut().enumerate() {
         let id = task.id.raw.to_string();
         for (si, step) in task.steps.iter_mut().enumerate() {
             for (ai, action) in step.actions.iter_mut().enumerate() {
@@ -648,10 +760,15 @@ fn record_lines(
                 else {
                     continue;
                 };
-                let lines = outputs
-                    .get(&(id.clone(), si, ai))
-                    .map(|o| summary(o, patterns))
-                    .unwrap_or_default();
+                let key = (id.clone(), si, ai);
+                let lines = if ti < reused {
+                    previous.get(&key).cloned().unwrap_or_default()
+                } else {
+                    outputs
+                        .get(&key)
+                        .map(|o| summary(o, patterns))
+                        .unwrap_or_default()
+                };
                 let exit = script
                     .expect
                     .as_ref()

@@ -217,3 +217,156 @@ fn a_draft_is_not_run_and_fails_check() {
     let (code, out) = planrun(&f, f.path(), &["check", &plan, "--draft"]);
     assert_eq!(code, 0, "{out}");
 }
+
+#[test]
+fn since_reuses_the_unchanged_leading_task_after_a_fixup() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan];
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 0, "{out}");
+    std::fs::write(clone.join("NOTES.txt"), "notes\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&f, &clone, &["add", "-A"]);
+    git(&f, &clone, &["commit", "-q", "--amend", "--no-edit"]);
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &[&args[..], &["--since", &plan, "--json"]].concat(),
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"reused\":1"), "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains(" reused=1 "), "{text}");
+    assert!(text.contains("- Create `NOTES.txt` (blob `"), "{text}");
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun(&f, f.path(), &["run", &plan, "--auto", "read,build,modify"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A module named DevReady with a `replace` that rewrites the files of `-Path` with `-All`.
+const MODULE: &str = r#"function replace {
+    param([string]$Old, [string]$New, [string]$Path, [switch]$All, [switch]$DryRun)
+    $files = if (Test-Path $Path -PathType Leaf) { Get-Item $Path } else { Get-ChildItem $Path -Recurse -File }
+    foreach ($file in $files) {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        if ($All -and $text.Contains($Old)) {
+            [IO.File]::WriteAllText($file.FullName, $text.Replace($Old, $New))
+            "wrote $($file.Name)"
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_devready_replace_is_one_derived_step_that_runs_unattended() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let modules = f.outside().join("modules");
+    std::fs::create_dir_all(modules.join("DevReady")).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(modules.join("DevReady").join("DevReady.psm1"), MODULE)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let inherited = std::env::var("PSModulePath").unwrap_or_default();
+    let module_path = format!("{}{sep}{inherited}", modules.display());
+    let (code, out) = planrun_with(&f, f.path(), &["scratch", "new", STEM], &module_path);
+    assert_eq!(code, 0, "{out}");
+    let name = f
+        .path()
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = f.scratch_area().join(format!("{name}-{STEM}"));
+    let clone = dir.join("clone");
+    let base = git(&f, &clone, &["rev-parse", "HEAD"]);
+    let command = "replace 'greeting' 'salute' -Path src/lib.rs -All";
+    let ran = Command::new("pwsh")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("Import-Module DevReady; {command}"),
+        ])
+        .current_dir(&clone)
+        .envs(f.env())
+        .env("PSModulePath", &module_path)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    git(&f, &clone, &["add", "-A"]);
+    git(
+        &f,
+        &clone,
+        &["commit", "-q", "-m", "P1-T1: rename greeting"],
+    );
+    let prose = format!(
+        r#"title = "Greeter — rename"
+goal = "Rename greeting."
+intro = "**Base:** the fixture."
+
+[tasks."P1-T1"]
+goal = "Rename greeting to salute."
+commands = [["Gate", {GATE:?}]]
+
+[[tasks."P1-T1".derived]]
+run = {command:?}
+paths = ["src/lib.rs"]
+"#
+    );
+    std::fs::write(dir.join("prose.toml"), prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun_with(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan],
+        &module_path,
+    );
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        text.contains("Import-Module DevReady\nreplace 'greeting' 'salute'"),
+        "{text}"
+    );
+    assert!(text.contains("- Generated `src/lib.rs` (blob `"), "{text}");
+    assert!(!text.contains("File `src/lib.rs`"), "{text}");
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun_with(
+        &f,
+        f.path(),
+        &["run", &plan, "--auto", "read,build,modify"],
+        &module_path,
+    );
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        git(&f, f.path(), &["rev-parse", "HEAD:src/lib.rs"]),
+        git(&f, &clone, &["rev-parse", "HEAD:src/lib.rs"])
+    );
+}
+
+/// [`planrun`] with `PSModulePath` set.
+fn planrun_with(f: &Fixture, dir: &Path, args: &[&str], module_path: &str) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(args)
+        .current_dir(dir)
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", f.outside().join("no-config"))
+        .env("PSModulePath", module_path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), text)
+}

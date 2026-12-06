@@ -8,6 +8,7 @@
 //! - [`history`]: the commits of `<base>..<head>`, one per task.
 //! - [`build`]: commits and prose to the draft [`planrun_parse::write::WritePlan`].
 //! - [`run`]: the one run, the recording, the final plan and its checks.
+//! - [`since`]: `--since`, the previous plan's unchanged leading tasks.
 //! - [`verdict`]: the JSON verdict.
 
 #![forbid(unsafe_code)]
@@ -17,6 +18,7 @@ pub mod error;
 pub mod history;
 pub mod prose;
 pub mod run;
+pub mod since;
 pub mod verdict;
 
 pub use error::GenerateError;
