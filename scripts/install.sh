@@ -78,4 +78,6 @@ case ":$PATH:" in
     *":$dir:"*) ;;
     *) echo "planrun: $dir is not on PATH; add it in your shell's profile" >&2 ;;
 esac
+# The capability file beside the executable, which the integration-kit's plan-gate reads (D108).
+"$dir/planrun" capabilities --write
 "$dir/planrun" --version

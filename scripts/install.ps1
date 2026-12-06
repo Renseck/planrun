@@ -93,4 +93,6 @@ function Add-ToUserPath {
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 if ($FromSource) { Install-FromSource $InstallDir } else { Install-Release $InstallDir }
 if (-not $NoPath) { Add-ToUserPath $InstallDir }
+# The capability file beside the executable, which the integration-kit's plan-gate reads (D108).
+& (Join-Path $InstallDir 'planrun.exe') capabilities --write
 & (Join-Path $InstallDir 'planrun.exe') --version

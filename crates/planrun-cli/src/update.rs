@@ -88,6 +88,17 @@ fn update(check: bool, out: &mut String) -> Result<(), UpdateError> {
         "updated planrun {installed} → {}\n",
         release.version
     ));
+    // The new binary writes its own capability file beside itself (D108); a failure leaves the
+    // old file, which names the old version, and is only reported.
+    let wrote = Command::new(&exe)
+        .args(["capabilities", "--write"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !wrote {
+        out.push_str(
+            "planrun: the capability file was not rewritten: run `planrun capabilities --write`\n",
+        );
+    }
     Ok(())
 }
 

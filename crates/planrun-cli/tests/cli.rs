@@ -279,3 +279,11 @@ fn scratch_new_list_and_prune_with_a_preview_first() {
     assert!(out.contains("removed"), "{out}");
     assert!(f.scratch_area().read_dir().map_or(0, Iterator::count) == 0);
 }
+
+#[test]
+fn capabilities_prints_the_version_and_generate() {
+    let (code, out) = planrun(&["capabilities"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("{\"schema\":1,\"version\":\""), "{out}");
+    assert!(out.contains("\"capabilities\":[\"generate\"]"), "{out}");
+}

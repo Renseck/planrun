@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod capabilities;
 mod dry_run;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -162,6 +163,13 @@ enum Command {
         #[command(subcommand)]
         action: ScratchAction,
     },
+    /// What this planrun can do, as JSON; `--write` puts it beside the executable, where the
+    /// integration-kit's plan-gate reads it (D108).
+    Capabilities {
+        /// Write `planrun-capabilities.json` beside the executable instead of printing it.
+        #[arg(long)]
+        write: bool,
+    },
     /// Install the latest GitHub release over this executable when it is newer (D83).
     Update {
         /// Report whether a newer release exists; change nothing.
@@ -291,6 +299,7 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         Command::Update { check } => update::run(*check, &mut out),
+        Command::Capabilities { write } => capabilities::run(*write, &mut out),
         Command::Generate {
             range,
             scratch,
