@@ -687,6 +687,7 @@ dependencies = [
  "clap",
  "insta",
  "planrun-exec",
+ "planrun-generate",
  "planrun-model",
  "planrun-parse",
  "planrun-tui",

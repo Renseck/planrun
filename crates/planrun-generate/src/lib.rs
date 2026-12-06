@@ -7,6 +7,8 @@
 //! - [`prose`]: the prose file, everything git cannot know.
 //! - [`history`]: the commits of `<base>..<head>`, one per task.
 //! - [`build`]: commits and prose to the draft [`planrun_parse::write::WritePlan`].
+//! - [`run`]: the one run, the recording, the final plan and its checks.
+//! - [`verdict`]: the JSON verdict.
 
 #![forbid(unsafe_code)]
 
@@ -14,5 +16,7 @@ pub mod build;
 pub mod error;
 pub mod history;
 pub mod prose;
+pub mod run;
+pub mod verdict;
 
 pub use error::GenerateError;

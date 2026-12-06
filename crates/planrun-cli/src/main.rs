@@ -5,6 +5,7 @@
 mod dry_run;
 #[cfg(feature = "e2e")]
 mod e2e;
+mod generate;
 mod list;
 mod render;
 mod run;
@@ -129,6 +130,30 @@ enum Command {
         /// A directory of plan files (its `*.md` files, D94); the discovered plans when not
         /// given (D97).
         plans_dir: Option<PathBuf>,
+    },
+    /// Write a plan from a scratch's verified commits and its prose file, run it once in a
+    /// worktree at the base, and prove it reads back as what ran (D105).
+    Generate {
+        /// `<base>..<head>`: revisions of the scratch clone; one commit per task.
+        range: String,
+        /// The plan stem the scratch was made for (`planrun scratch new <stem>`).
+        #[arg(long)]
+        scratch: String,
+        /// Where the plan goes.
+        #[arg(short = 'o', long = "output")]
+        output: PathBuf,
+        /// The previous plan: its unchanged leading tasks are not run again.
+        #[arg(long)]
+        since: Option<PathBuf>,
+        /// Go on with the interrupted run of the same draft.
+        #[arg(long)]
+        resume: bool,
+        /// Write a draft without running it (`verified=no`).
+        #[arg(long)]
+        no_replay: bool,
+        /// Print the verdict as one line of JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// The scratch area that `planrun generate` reads from (D107): a clone per plan, outside the
     /// repository.
@@ -266,6 +291,26 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         Command::Update { check } => update::run(*check, &mut out),
+        Command::Generate {
+            range,
+            scratch,
+            output,
+            since,
+            resume,
+            no_replay,
+            json,
+        } => generate::generate(
+            &generate::Args {
+                range: range.clone(),
+                scratch: scratch.clone(),
+                output: output.clone(),
+                since: since.clone(),
+                resume: *resume,
+                no_replay: *no_replay,
+                json: *json,
+            },
+            &mut out,
+        ),
         Command::Scratch { action } => match action {
             ScratchAction::New { plan, base } => scratch::new(plan, base, &mut out),
             ScratchAction::List => scratch::list(&mut out),
