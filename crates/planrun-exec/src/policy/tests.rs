@@ -116,6 +116,16 @@ fn pwsh_commands() {
         ("dotnet run", Destructive),
         ("go run .", Destructive),
         ("Import-Module ./module/x.psd1 -Force", Destructive),
+        ("Import-Module DevReady", Read),
+        ("import-module devready", Read),
+        ("Import-Module DevReady; Get-ChildItem", Read),
+        ("Import-Module DevReady -Force", Destructive),
+        ("Import-Module -Name DevReady", Destructive),
+        ("Import-Module 'DevReady'", Destructive),
+        ("Import-Module $m", Destructive),
+        ("Import-Module DevReady Other", Destructive),
+        ("Import-Module ./DevReady", Destructive),
+        ("Import-Module DevReadyX", Destructive),
         ("Add-Type -TypeDefinition $s", Destructive),
         ("New-Object Net.WebClient", Destructive),
         ("New-Item -ItemType SymbolicLink -Path l -Target x", Destructive),
@@ -327,6 +337,7 @@ fn devready_classes_cannot_loosen_the_built_in_tables() {
         ("Add-Type -TypeDefinition $s", Destructive),
         ("New-Object Net.WebClient", Destructive),
         ("Import-Module ./x.psd1", Destructive),
+        ("Import-Module DevReady -Global", Destructive),
     ];
     check_with(&loose, Shell::Pwsh, &rows);
     check_with(&loose, Shell::Bash, &[("rm -rf x", Destructive)]);
