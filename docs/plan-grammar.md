@@ -60,10 +60,10 @@ The strictest format; fully automatable. Example: `tests/corpus/synthetic/assay-
 | Element | Form |
 |---|---|
 | Tasks start | `## Tasks` (level 2) |
-| Task | `### P1-T1: title`, `### P3c-1-T1: title` (id `<phase>-T<ord>`; phase `P1`, `P3c-1`) |
+| Task | `### P1-T1: title`, `### P3c-1-T1: title`, `### M8-T1: title` (id `<phase>-T<ord>`; phase a capital letter and a number: `P1`, `P3c-1`, `M8`, D104) |
 | Tasks end | the next level-2 heading (`## Part 1 green state`) |
 | Goal | `**Goal:** …` (a Note) |
-| Manifest | `**Files**` + list items ``Create `p` ``, ``Modify `p` ``, ``Delete `p` ``, each optionally followed by a parenthesised note; consumed by the outline |
+| Manifest | `**Files**` + list items ``Create `p` ``, ``Modify `p` ``, ``Delete `p` ``, ``Generated `p` `` (a command of the task makes it, D27), each optionally followed by a parenthesised note, or by ``(blob `<40 hex>`)``: the blob the file must hold at the commit, which the commit gate checks (D104); consumed by the outline |
 | Step | `**Step 1 — title**` (em dash) |
 | Full contents | ``File `p` (full contents):`` + fence. Create or overwrite per the manifest |
 | Patch | ``File `p` (exact diff; save the block as `…`, outside the repository, then apply it):`` + `diff` fence |

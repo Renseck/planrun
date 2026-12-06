@@ -258,3 +258,79 @@ fn the_manifest_ends_at_a_list_item_step() {
     assert_eq!(outline.tasks.len(), 2);
     assert_eq!(outline.after_tasks.map(|r| r.len()), Some(2));
 }
+
+fn assay() -> SpecFormat {
+    let text = include_str!("../../../formats/assay.toml");
+    let mut spec: FormatSpec = toml::from_str(text).unwrap_or_else(|e| panic!("{e}"));
+    spec.recognizers.clear();
+    SpecFormat::compile(spec, |_| None).unwrap_or_else(|e| panic!("{e}"))
+}
+
+const HEX: &str = "0123456789abcdef0123456789abcdef01234567";
+
+#[test]
+fn assay_files_carry_blob_ids_generated_entries_and_wider_task_ids() {
+    let text = format!(
+        "## Tasks
+
+### M8-T1: a
+
+**Files**
+
+- Modify `a` (blob `{HEX}`)
+- Generated `b` (blob `{HEX}`)
+- Delete `c`
+- Create `d` (made in step 1)
+
+**Step 1 — x**
+
+y
+"
+    );
+    let d = doc(&text);
+    let outline = assay().outline(&d).unwrap_or_else(|e| panic!("{e:?}"));
+    let task = &outline.tasks[0];
+    assert_eq!(&*task.id.raw, "M8-T1");
+    let entries: Vec<(ChangeKind, Option<String>)> = task
+        .manifest
+        .entries
+        .iter()
+        .map(|e| (e.change, e.blob.as_ref().map(ToString::to_string)))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (ChangeKind::Modify, Some(HEX.to_owned())),
+            (ChangeKind::Generated, Some(HEX.to_owned())),
+            (ChangeKind::Delete, None),
+            (ChangeKind::Create, None),
+        ]
+    );
+}
+
+#[test]
+fn a_blob_id_names_one_file_that_is_not_deleted() {
+    let item = |line: &str| {
+        let text = format!(
+            "## Tasks
+
+### P1-T1: a
+
+**Files**
+
+- {line}
+
+**Step 1 — x**
+
+y
+"
+        );
+        codes(assay().outline(&doc(&text)))
+    };
+    assert_eq!(item(&format!("Delete `c` (blob `{HEX}`)")), ["bad-blob"]);
+    assert_eq!(
+        item(&format!("Modify `src/*.rs` (blob `{HEX}`)")),
+        ["bad-blob"]
+    );
+    assert!(item(&format!("Modify `a` (blob `{HEX}`)")).is_empty());
+}

@@ -169,6 +169,7 @@ impl Ir {
                 lines: None,
                 span: self.text(p),
                 origin: *origin,
+                blob: None,
             })
             .collect();
         Manifest {
