@@ -189,6 +189,34 @@ DevReady's file (D101, amends D68, D72, D100). The key is DevReady's, kept in st
 vectors. Design: DevReady's `docs/superpowers/specs/2026-12-05-repo-classes-design.md`; plan:
 `docs/plans/2026-12-05-p11-repo-classes.md`.
 
+## P12 — `planrun generate`
+
+Plans are written by planrun from a scratch clone's verified commits and a prose file, run once
+in a worktree at the base, and proved by a round trip through the parser (D105); the commit gate
+checks the recorded blob ids (D104); `Import-Module DevReady` is Read (D102); the scratch area and
+`planrun scratch` (D106, D107); the capability file the integration-kit's guard reads (D108).
+Proposal: `docs/superpowers/specs/2026-12-05-pack-proposal.md`; design:
+`docs/superpowers/specs/2026-12-05-generate-design.md`; plan:
+`docs/plans/2026-12-05-p12-generate.md`, the last plan written by hand.
+
+## P13 — The planrun plugin
+
+planrun's own Claude Code plugin, made with the integration-kit 1.4.0 as its runtime B (D109):
+the binary answers the hooks; SessionStart's one line, the plan guard (D111) and two command
+rules from labelled evidence; the `planrun` and `planrun-generate` skills; agent modes in clap
+(D112); `run` and `resume` refuse under Claude Code (D110); installers and `planrun update` keep
+the plugin pinned to the binary's release. Design:
+`docs/superpowers/specs/2026-12-06-planrun-claude-integration-design.md`; plan:
+`docs/plans/2026-12-06-p13-claude-plugin.md`, the first plan `planrun generate` wrote.
+
+## P14 — Release 0.4.0
+
+`generate`'s run moves beside the clone under a short key, the clone gets `core.longpaths`, and
+on Windows `generate` refuses up front a run whose worktree plus longest tracked path passes 240
+characters (D113): the default scratch root works for planrun itself. Then the version is 0.4.0
+(generate, scratch, capabilities, the plugin and its guard). Plan:
+`docs/plans/2026-12-06-p14-release.md`, generated under the default scratch root.
+
 ## Backlog
 
 - **A mismatch without its reason (bug, first).** A script exited 0 with the expected output,

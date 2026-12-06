@@ -48,6 +48,7 @@ pub mod policy;
 pub mod preflight;
 pub mod repo_file;
 pub mod runner;
+pub mod scratch;
 pub mod shell;
 pub mod transaction;
 pub mod tree;

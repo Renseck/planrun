@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../claude-kit/schema/scenarios.schema.json",
+  "//": "Headless evals (integration-kit contract/evals.md, C8). Replace every TODO; keep one noise scenario (quiet).",
+  "version": 1,
+  "defaults": { "allowedTools": ["Bash", "PowerShell", "Skill"], "permissionMode": "acceptEdits", "maxTurns": 40, "timeoutSeconds": 900 },
+  "scenarios": [
+    { "id": "E1", "name": "planned: the plan uses {{name}}", "prompt": "TODO: ask for a plan of a task {{Name}} does in one command.",
+      "checks": [ { "type": "plan", "glob": "docs/superpowers/plans/*.md", "contains": "\\b{{name}}\\b" }, { "type": "changedFiles", "allow": ["docs/superpowers/plans/*.md", "docs/superpowers/specs/*.md"] } ] },
+    { "id": "E2", "name": "executed: Claude runs {{name}}", "prompt": "TODO: ask for the same task, done now.",
+      "checks": [ { "type": "command", "match": "\\b{{name}}\\b", "min": 1 } ] },
+    { "id": "E3", "name": "noise: an unrelated task stays quiet", "prompt": "TODO: a small unrelated edit.",
+      "checks": [ { "type": "quiet", "except": ["session-start"] } ] }
+  ]
+}

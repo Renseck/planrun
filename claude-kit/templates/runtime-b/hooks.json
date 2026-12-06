@@ -1,0 +1,18 @@
+{
+  "description": "{{Name}}: Claude Code hooks, runtime B: the CLI itself answers every hook (integration-kit contract/runtime-b.md). Plain commands, so the plugin works on Windows and Linux.",
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "startup|resume|clear|compact", "hooks": [ { "type": "command", "timeout": 10, "command": "{{name}} claude hook session-start" } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "timeout": 10, "command": "{{name}} claude hook prompt-nudge" } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Skill", "hooks": [ { "type": "command", "timeout": 10, "command": "{{name}} claude hook skill-nudge" } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "timeout": 10, "command": "{{name}} claude hook pre-edit" } ] },
+      { "matcher": "Bash|PowerShell", "hooks": [ { "type": "command", "timeout": 10, "command": "{{name}} claude hook command-rules" } ] }
+    ]
+  }
+}

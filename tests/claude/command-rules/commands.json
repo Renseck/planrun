@@ -1,0 +1,14 @@
+[
+  { "tool": "Bash", "command": "S=<scratch>; cd $S && git clone -q -c core.autocrlf=false <home>/<repo> p3 && cd p3 && git log --oneline -1", "expect": "scratch-clone" },
+  { "tool": "Bash", "command": "cd <scratch> && rm -rf replay && git clone -q <home>/<repo> replay && git -C replay config core.autocrlf", "expect": "scratch-clone" },
+  { "tool": "PowerShell", "command": "$S = '<scratch>'; git clone -q -b main <home>\\<repo> \"$S\\genbase\"; & \"$S\\edits\\gen-plan.ps1\" -Base \"$S\\genbase\" -Out \"$S\\plan.md\"", "expect": "scratch-clone" },
+  { "tool": "Bash", "command": "S=<scratch>; cd $S && rm -rf b && git clone -q <home>/<repo> b && cd b && git checkout -q feature/x && git log --oneline -1 && ls", "expect": "scratch-clone" },
+  { "tool": "Bash", "command": "git clone https://github.com/<owner>/<repo>.git", "expect": "" },
+  { "tool": "Bash", "command": "planrun scratch new 2026-12-06-p13-claude-plugin", "expect": "" },
+  { "tool": "Bash", "command": "cat > notes.sh <<'EOF'\ngit clone <home>/<repo> x\nEOF\nbash notes.sh --dry", "expect": "" },
+  { "tool": "PowerShell", "command": "git worktree add --detach C:\\t\\s51p3b 0123456789abcdef0123456789abcdef01234567; git -C C:\\t\\s51p3b rev-parse HEAD", "expect": "hand-replay" },
+  { "tool": "Bash", "command": "cd <home>/<repo> && git worktree add --detach C:/t/s52 e5f5aa8 2>&1 | tail -1; git worktree list", "expect": "hand-replay" },
+  { "tool": "Bash", "command": "S=<scratch>; cd <home>/<repo> && git worktree add --detach \"$S/probe\" d91e53d >/dev/null 2>&1 && cd \"$S/probe/web\" && npm run build", "expect": "hand-replay" },
+  { "tool": "Bash", "command": "rm -rf <scratch>/red8 && git worktree add -q <scratch>/red8 HEAD~4", "expect": "" },
+  { "tool": "Bash", "command": "git worktree list", "expect": "" }
+]

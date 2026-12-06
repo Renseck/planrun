@@ -1,0 +1,21 @@
+[package]
+name = "planrun-generate"
+description = "planrun generate: plans written from verified commits (D105)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+planrun-exec.workspace = true
+planrun-model.workspace = true
+planrun-parse.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

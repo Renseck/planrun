@@ -1,0 +1,8 @@
+{
+  "name": "{{name}}",
+  "version": "0.0.0",
+  "description": "{{Name}} for Claude Code: session hints, nudges and a skill, generated from its docs.",
+  "author": {
+    "name": "{{owner}}"
+  }
+}

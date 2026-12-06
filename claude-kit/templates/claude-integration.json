@@ -1,0 +1,18 @@
+{
+  "$schema": "./claude-kit/schema/integration.schema.json",
+  "name": "{{name}}",
+  "runtime": "{{runtime}}",
+  "kit": "claude-kit",
+  "plugin": "claude-plugin",
+  "version": { "file": "TODO: the file that holds the release version", "pattern": "TODO: a regex whose first group is the version" },
+  "generator": {
+    "run": "pwsh -NoProfile -File dev/Build-ClaudePlugin.ps1",
+    "check": "pwsh -NoProfile -File dev/Build-ClaudePlugin.ps1 -Check"
+  },
+  "agentContract": { "files": ["TODO: docs/**/*.md"], "pattern": "^\\*\\*Agent:\\*\\* (safe|dry-run-only|interactive)\\s*$" },
+  "nonInteractive": { "files": ["TODO: the source file with the CLAUDECODE check"], "pattern": "CLAUDECODE" },
+  "ruleEvidence": "test/claude/command-rules/commands.json",
+  "installer": { "files": ["TODO: the setup script"], "pattern": "claude plugin (marketplace add|install)" },
+  "evals": "test/claude/eval/scenarios.json",
+  "tests": []
+}

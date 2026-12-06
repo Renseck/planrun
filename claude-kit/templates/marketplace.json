@@ -1,0 +1,12 @@
+{
+  "name": "{{name}}",
+  "description": "{{Name}}'s own Claude Code marketplace: one plugin, generated from its docs.",
+  "owner": { "name": "{{owner}}" },
+  "plugins": [
+    {
+      "name": "{{name}}",
+      "source": "./claude-plugin",
+      "description": "{{Name}} for Claude Code: session hints, nudges and a skill, generated from its docs."
+    }
+  ]
+}

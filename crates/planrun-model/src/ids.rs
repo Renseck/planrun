@@ -114,9 +114,68 @@ impl fmt::Display for AbbrevBlobId {
     }
 }
 
+/// A full git object id, as a generated plan records a file's blob (decision D104): 40
+/// lowercase hex digits. planrun's git layer reads SHA-1 repositories only, so a 64-digit
+/// SHA-256 id is refused. Serialized as its hex string.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ObjectId(Box<str>);
+
+/// Why an object id did not parse.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not a full git object id (40 lowercase hex digits)")]
+pub struct ObjectIdError(pub String);
+
+impl ObjectId {
+    /// Parses exactly 40 lowercase hex digits.
+    pub fn parse(hex: &str) -> Result<Self, ObjectIdError> {
+        let ok = hex.len() == 40 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !ok {
+            return Err(ObjectIdError(hex.to_owned()));
+        }
+        Ok(Self(hex.into()))
+    }
+
+    /// The hex digits.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ObjectId {
+    type Error = ObjectIdError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<ObjectId> for String {
+    fn from(value: ObjectId) -> Self {
+        value.0.into()
+    }
+}
+
+impl fmt::Display for ObjectId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_id_is_forty_lowercase_hex_digits() {
+        let hex = "0123456789abcdef0123456789abcdef01234567";
+        let id = ObjectId::parse(hex).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(id.as_str(), hex);
+        assert_eq!(id.to_string(), hex);
+        assert!(ObjectId::parse(&hex.to_uppercase()).is_err());
+        assert!(ObjectId::parse(&hex[..39]).is_err());
+        assert!(ObjectId::parse(&format!("{hex}{}", &hex[..24])).is_err());
+        assert!(ObjectId::parse("g123456789abcdef0123456789abcdef01234567").is_err());
+    }
 
     #[test]
     fn an_abbreviation_matches_its_full_id() {

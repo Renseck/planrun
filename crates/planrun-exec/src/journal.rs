@@ -84,6 +84,30 @@ pub enum End {
     Stopped,
 }
 
+/// A task path whose blob is not the one the generated plan records (D104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobMismatch {
+    /// The path.
+    pub path: RepoPath,
+    /// Its filtered blob id on disk, or `None` when it is absent.
+    pub disk: Option<BlobId>,
+    /// The id the plan records, or `None` when the plan deletes the path.
+    pub plan: Option<String>,
+}
+
+impl BlobMismatch {
+    /// The reason the commit gate shows.
+    pub fn reason(&self) -> String {
+        let id = |id: Option<String>| id.unwrap_or_else(|| "absent".to_owned());
+        format!(
+            "`{}` is {} on disk, and the plan's verified blob is {}",
+            self.path,
+            id(self.disk.map(|d| d.to_string())),
+            id(self.plan.clone())
+        )
+    }
+}
+
 /// One journal record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "kebab-case")]
@@ -120,6 +144,10 @@ pub enum Record {
         /// and in journals written before P11. Boxed: the record travels in the TUI's messages.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repo: Option<Box<RepoSource>>,
+        /// The plan is a `--no-replay` draft of `planrun generate`, run with `--unverified`
+        /// (D103): nothing in it was run before. Absent otherwise.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unverified: bool,
     },
     /// A task starts.
     TaskStart {
@@ -212,6 +240,14 @@ pub enum Record {
         task: String,
         /// Every reason the gate was closed.
         reasons: Vec<String>,
+    },
+    /// The gate the user opened held blob mismatches (D104): the executed tree is not the one
+    /// `planrun generate` verified. Written after the `gate-override` record.
+    BlobOverride {
+        /// The task.
+        task: String,
+        /// Each path that differed.
+        paths: Vec<BlobMismatch>,
     },
     /// HEAD as read after something that may move it (`[o]`, D80).
     HeadSeen {

@@ -1,7 +1,8 @@
 //! `planrun update` (decision D83): the latest GitHub release, compared with this build, and
 //! installed over the running executable when it is newer. curl fetches and downloads, tar
 //! unpacks (both external tools, like git); the new executable must report the release's
-//! version before it replaces the running one.
+//! version before it replaces the running one. Then the capability file is rewritten (D108) and
+//! the planrun plugin's pinned marketplace follows the new tag (D109).
 
 use std::fmt;
 use std::fs;
@@ -88,6 +89,19 @@ fn update(check: bool, out: &mut String) -> Result<(), UpdateError> {
         "updated planrun {installed} → {}\n",
         release.version
     ));
+    // The new binary writes its own capability file beside itself (D108); a failure leaves the
+    // old file, which names the old version, and is only reported.
+    let wrote = Command::new(&exe)
+        .args(["capabilities", "--write"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !wrote {
+        out.push_str(
+            "planrun: the capability file was not rewritten: run `planrun capabilities --write`\n",
+        );
+    }
+    // The plugin follows the binary (D109): a pinned marketplace moves to the new tag.
+    crate::marketplace::after_update(&release.tag, out);
     Ok(())
 }
 

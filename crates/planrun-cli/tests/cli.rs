@@ -181,3 +181,109 @@ fn list_shows_each_discovered_file_with_its_format_and_journal() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("error[not-a-repository]"), "{out}");
 }
+
+/// The synthetic assay plan behind a `planrun generate` marker (D103), written to a temporary
+/// file: `verified` as given, the body hash right, or `edited` after the marker was computed.
+fn generated(name: &str, verified: bool, edited: bool) -> PathBuf {
+    let body = std::fs::read_to_string(root().join(SYNTHETIC)).unwrap_or_else(|e| panic!("{e}"));
+    let body = body.replace("\r\n", "\n");
+    let id = "0123456789abcdef0123456789abcdef01234567";
+    let marker = planrun_model::GeneratedMarker {
+        format: "assay".into(),
+        planrun: "0.4.0".into(),
+        base: planrun_model::ObjectId::parse(id).unwrap_or_else(|e| panic!("{e}")),
+        head: planrun_model::ObjectId::parse(id).unwrap_or_else(|e| panic!("{e}")),
+        prose: planrun_parse::marker::sha256_hex(b"prose").into(),
+        tasks: vec!["0123456789ab".into(), "ba9876543210".into()],
+        verified,
+        reused: 0,
+        sha256: planrun_parse::marker::body_hash(&body).into(),
+    };
+    let body = if edited {
+        format!("{body}\nEdited.\n")
+    } else {
+        body
+    };
+    let dir = std::env::temp_dir().join(format!("planrun-generated-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+    let path = dir.join(name);
+    std::fs::write(&path, format!("{}\n{body}", marker.line())).unwrap_or_else(|e| panic!("{e}"));
+    path
+}
+
+#[test]
+fn a_draft_is_refused_unless_draft_or_unverified_is_given() {
+    let plan = generated("draft.md", false, false);
+    let plan = plan.to_string_lossy();
+    let (code, out) = planrun(&["check", &plan]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unverified-plan"), "{out}");
+    let (code, out) = planrun(&["check", &plan, "--draft"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_verified_plan_without_blob_ids_is_blob_missing() {
+    let plan = generated("verified.md", true, false);
+    let (code, out) = planrun(&["check", &plan.to_string_lossy()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("blob-missing"), "{out}");
+}
+
+#[test]
+fn an_edit_after_generate_and_a_changed_prose_file_are_warnings() {
+    let plan = generated("edited.md", false, true);
+    let prose = plan.with_file_name("prose.toml");
+    std::fs::write(&prose, "changed").unwrap_or_else(|e| panic!("{e}"));
+    let args = ["check", &plan.to_string_lossy(), "--draft", "--prose"];
+    let (code, out) = planrun(&[&args[..], &[&*prose.to_string_lossy()]].concat());
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("edited-after-generate"), "{out}");
+    assert!(out.contains("prose-changed"), "{out}");
+    std::fs::write(&prose, "prose").unwrap_or_else(|e| panic!("{e}"));
+    let (_, out) = planrun(&[&args[..], &[&*prose.to_string_lossy()]].concat());
+    assert!(!out.contains("prose-changed"), "{out}");
+}
+
+/// Runs `planrun args…` in the fixture with its environment (its scratch area, D107).
+fn planrun_fixture(f: &Fixture, args: &[&str]) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(args)
+        .current_dir(f.path())
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", no_user_config())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), text)
+}
+
+#[test]
+fn scratch_new_list_and_prune_with_a_preview_first() {
+    let f = Fixture::greeter(false);
+    let (code, out) = planrun_fixture(&f, &["scratch", "new", "p1-greet"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("prose file"), "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "list"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("p1-greet  new  "), "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune"]);
+    assert_eq!(code, 2, "{out}");
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune", "--plan", "p1-greet"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("would remove"), "{out}");
+    assert!(f.scratch_area().read_dir().map_or(0, Iterator::count) == 1);
+    let (code, out) = planrun_fixture(&f, &["scratch", "prune", "--plan", "p1-greet", "--apply"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("removed"), "{out}");
+    assert!(f.scratch_area().read_dir().map_or(0, Iterator::count) == 0);
+}
+
+#[test]
+fn capabilities_prints_the_version_and_generate() {
+    let (code, out) = planrun(&["capabilities"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("{\"schema\":1,\"version\":\""), "{out}");
+    assert!(out.contains("\"capabilities\":[\"generate\"]"), "{out}");
+}

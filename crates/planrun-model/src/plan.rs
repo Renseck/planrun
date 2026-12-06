@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::action::Action;
-use crate::ids::{FormatId, TaskId};
+use crate::ids::{FormatId, ObjectId, TaskId};
+use crate::marker::GeneratedMarker;
 use crate::path::{PathOrigin, RepoPath};
 use crate::pattern::ManifestPath;
 use crate::source::PlanSource;
@@ -43,6 +44,9 @@ pub struct PlanMeta {
     pub preamble: Vec<TextRef>,
     /// The text after the tasks (`## Part 1 green state`, …): shown, never run.
     pub after_tasks: Option<Span>,
+    /// The marker line of a plan `planrun generate` wrote (decision D103).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<GeneratedMarker>,
 }
 
 /// One task.
@@ -115,6 +119,10 @@ pub struct ManifestEntry {
     pub span: Span,
     /// `Sibling` when the item named only a file name after a path with a directory.
     pub origin: PathOrigin,
+    /// The blob the path must hold when the task commits (decision D104): written by
+    /// `planrun generate` in the Files list. `None` in hand-written plans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<ObjectId>,
 }
 
 /// What a task declares it does to a file.
@@ -159,6 +167,7 @@ mod tests {
             lines: None,
             span: Span::new(0, 0),
             origin,
+            blob: None,
         }
     }
 

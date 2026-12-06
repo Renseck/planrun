@@ -185,6 +185,12 @@ impl<'r> Runner<'r> {
             planrun: env!("CARGO_PKG_VERSION").to_owned(),
             devready: has_pwsh_script(self.plan).then(|| self.config.devready.source().clone()),
             repo: has_pwsh_script(self.plan).then(|| Box::new(self.config.repo.source().clone())),
+            unverified: self
+                .plan
+                .meta
+                .generated
+                .as_ref()
+                .is_some_and(|m| !m.verified),
         };
         self.append(record)
     }

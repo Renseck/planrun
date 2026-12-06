@@ -60,10 +60,10 @@ The strictest format; fully automatable. Example: `tests/corpus/synthetic/assay-
 | Element | Form |
 |---|---|
 | Tasks start | `## Tasks` (level 2) |
-| Task | `### P1-T1: title`, `### P3c-1-T1: title` (id `<phase>-T<ord>`; phase `P1`, `P3c-1`) |
+| Task | `### P1-T1: title`, `### P3c-1-T1: title`, `### M8-T1: title` (id `<phase>-T<ord>`; phase a capital letter and a number: `P1`, `P3c-1`, `M8`, D104) |
 | Tasks end | the next level-2 heading (`## Part 1 green state`) |
 | Goal | `**Goal:** …` (a Note) |
-| Manifest | `**Files**` + list items ``Create `p` ``, ``Modify `p` ``, ``Delete `p` ``, each optionally followed by a parenthesised note; consumed by the outline |
+| Manifest | `**Files**` + list items ``Create `p` ``, ``Modify `p` ``, ``Delete `p` ``, ``Generated `p` `` (a command of the task makes it, D27), each optionally followed by a parenthesised note, or by ``(blob `<40 hex>`)``: the blob the file must hold at the commit, which the commit gate checks (D104); consumed by the outline |
 | Step | `**Step 1 — title**` (em dash) |
 | Full contents | ``File `p` (full contents):`` + fence. Create or overwrite per the manifest |
 | Patch | ``File `p` (exact diff; save the block as `…`, outside the repository, then apply it):`` + `diff` fence |
@@ -75,6 +75,7 @@ The strictest format; fully automatable. Example: `tests/corpus/synthetic/assay-
 | Expected | `Expected (exit code N; summary lines):` + `text` fence → exit code N (0 is Success) + summary lines |
 | Prose expected | `Expected: …` sentence → phrase table → exit expectation + prose |
 | Commit | the commit script, as written; it is gated by `$gate` in the plan itself, and planrun gates it on the task's verification too |
+| Marker | a first line `<!-- planrun-generate v1 … -->` marks a plan `planrun generate` wrote (D103): it is read with the built-in assay format, and `check` warns when its text changed since |
 
 Notes:
 

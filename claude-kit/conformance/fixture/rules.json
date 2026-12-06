@@ -1,0 +1,25 @@
+{
+  "$schema": "../../schema/rules.schema.json",
+  "version": 1,
+  "contextLines": ["Fixture {version} is installed.", "Second context line."],
+  "planRule": "Plans: one fixture command per repeated edit.",
+  "contextHints": ["fixcmd"],
+  "planningSkills": ["superpowers:writing-plans"],
+  "planGlobs": ["**/plans/*.md"],
+  "skillNudge": { "lines": ["Skill line."], "functions": [] },
+  "planRules": [
+    { "id": "fixture-plan", "type": "script", "script": "FixtureLint", "message": "Plan refused.", "retry": "Write it again to pass." }
+  ],
+  "promptKeywords": [
+    { "id": "kw-a", "match": "\\balpha\\b", "functions": ["fixcmd"] },
+    { "id": "kw-b", "match": "\\bbeta\\b", "planRule": true },
+    { "id": "kw-c", "match": "\\bgamma\\b", "functions": ["othercmd"] }
+  ],
+  "commandRules": [
+    { "id": "ctx-rule", "mode": "context", "tools": ["Bash"], "if": ["Bash(grep *)"], "match": ["\\bgrep\\s+-r"], "uses": ["fixcmd"], "message": "Use fixcmd instead of grep -r." },
+    { "id": "deny-rule", "mode": "deny", "tools": ["Bash", "PowerShell"], "if": ["Bash(sed -i*)", "PowerShell(sed *)"], "match": ["\\bsed\\b"], "script": "SedBulk", "message": "Use fixcmd for bulk edits." }
+  ],
+  "ownCalls": ["\\bfixture-own\\b"],
+  "commandRetry": "Run it again to pass.",
+  "editStreak": { "minEdits": 3, "maxKeys": 2, "message": "Third identical edit.", "retry": "Repeat it to pass." }
+}

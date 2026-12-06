@@ -13,7 +13,9 @@ path = "src/main.rs"
 [dependencies]
 annotate-snippets.workspace = true
 clap.workspace = true
+planrun-claude.workspace = true
 planrun-exec.workspace = true
+planrun-generate.workspace = true
 planrun-model.workspace = true
 planrun-parse.workspace = true
 planrun-tui.workspace = true
@@ -24,13 +26,24 @@ serde_json.workspace = true
 # Test-only (D82): answers from a pipe, and the PLANRUN_E2E_ABORT fault seam. No release build
 # compiles it.
 e2e = []
+# Test-only: the kit's conformance build of the hooks (planrun-claude's feature, D109).
+conformance = ["planrun-claude/conformance"]
 
 [[test]]
 name = "run"
 required-features = ["e2e"]
 
+[[test]]
+name = "claude_conformance"
+required-features = ["conformance"]
+
+[[test]]
+name = "generate"
+required-features = ["e2e"]
+
 [dev-dependencies]
 insta.workspace = true
+regex.workspace = true
 
 [lints]
 workspace = true

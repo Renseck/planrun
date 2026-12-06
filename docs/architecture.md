@@ -55,6 +55,9 @@ Four crates, and the TUI's. The dependency arrows are the architecture (D2):
 - `planrun-cli` composes them.
 - `planrun-tui` (D84, D92) is a second front end over the same three, composed by planrun-cli as
   `planrun tui`; ratatui, crossterm and unicode-width are its dependencies only.
+- `planrun-generate` (D105) depends on model, parse and exec: it is the one crate that both runs
+  a plan and writes Markdown, which D2 keeps apart everywhere else. planrun-cli composes it as
+  `planrun generate`.
 
 Rust has no inheritance. "Inheritance and composition" here means: **traits** define each
 extension point (with default methods where a shared behaviour exists), **composition** builds
@@ -543,3 +546,55 @@ Its parts:
 Diagnostics carry a stable code, a span and related spans, rendered with `annotate-snippets`
 against the normalized text (file:line:col, the source lines, a caret). Execution failures show the
 action, its source line in the plan, the command output tail, and what is on disk now.
+
+## 9. Generate (planrun-generate, D102–D108)
+
+`planrun generate <base>..<head> --scratch <stem> -o <plan>` writes a plan from the commits of a
+scratch clone (D107) and the prose file beside it, then proves it:
+
+1. `build`: the commits (one per task, `<phase>-T<n>: <title>`) and `prose.toml` give a draft
+   `WritePlan` (planrun-parse `write/`): Files with no blob ids, file blocks by the 220-line
+   threshold, derived commands, the verify and commit steps, expectations without lines, a
+   marker with `verified=no`.
+2. `write::assay` writes it into the run folder `<scratch>/r/<8 hex>/<stem>.md`, beside the
+   clone (D113); its parse must
+   give the same `WritePlan` back (`from_ir`).
+3. The parsed draft runs once, through the ordinary `Runner`, in a worktree at the base
+   (`…/<8 hex>/wt`; on Windows, refused up front when it and the longest tracked path pass 240
+   characters, D113), with `--auto read,build,modify` and a `Ui` that asks nobody (skips what the
+   prose file skips, acknowledges Manuals, stops on any other question). A journal observer ties
+   each script's output to its action.
+4. Each task's paths after the run must be its commit's blobs; the blob ids go into the Files
+   entries, each script's summary lines into its expectation. `from_ir` writes the final plan
+   with a verified marker and the verification note; its parse must `normalize` to the plan that
+   ran. Only then is `-o` written.
+
+At execution, the commit gate compares the task's paths with the recorded blob ids before the
+commit (D104). `--since` reuses unchanged leading tasks by fingerprint; `--resume` continues an
+interrupted run; `--no-replay` writes a draft that `check` refuses without `--draft`.
+
+## 10. The Claude Code plugin (planrun-claude, D109–D112)
+
+planrun ships its own Claude Code plugin (`claude-plugin/`, marketplace `.claude-plugin/`), made
+with the integration-kit (`claude-kit/`, vendored, version 1.4.0) as its runtime B: the binary
+answers the hooks itself.
+
+- **Hooks.** hooks.json runs `planrun claude hook session-start`, `pre-edit` and
+  `command-rules <rule>`. `main` dispatches `claude hook` before clap, so no argument can make
+  the parser exit 2, which Claude Code would take as a block. The crate `planrun-claude` (model
+  and parse, never exec) holds the runtime: the payload, the log (`~/.planrun/claude-hooks.log`,
+  the kit's eleven fields, rotation at 1 MB), lock files, per-session state and once-markers
+  under the OS temp directory, and the rules, compiled in from `claude-plugin/rules.json`.
+- **What they do.** SessionStart injects one line, the plan rule. pre-edit is the plan guard
+  (D111): a generated plan, or a new plan file without the marker, is denied once per file per
+  session. command-rules hints when a scratch clone or a replay worktree is made by hand. All of
+  it only when `planrun-capabilities.json` beside the executable lists `generate` (D108).
+- **Generated files.** `planrun claude plugin` writes plugin.json (the binary's version),
+  hooks.json and the `planrun` skill's command list from clap and the commands' agent lines
+  (D112); `--check` and a unit test catch drift. The `planrun-generate` skill is the procedure.
+- **Verification.** The kit's conformance cases run against a `conformance` build
+  (`cargo test -p planrun-cli --features conformance --test claude_conformance`); the kit's
+  `verify` and `audit` run in the claude tests; the headless evals (`tests/claude/eval/`) run by
+  hand with `claude-kit/tools/Invoke-Kit.ps1 eval -Project .`, never in CI.
+- **Install.** The installers register the plugin after the binary, pinned to the release tag or
+  from a staged copy of a source clone; `planrun update` re-pins (D109).

@@ -23,6 +23,9 @@ use crate::spec::{FormatSpec, SpecFormat};
 pub struct Registry {
     factories: HashMap<&'static str, Arc<dyn RecognizerFactory>>,
     formats: Vec<Arc<dyn Format>>,
+    /// The built-in formats as registered, before any layer replaced one: a generated plan is
+    /// always read with these (D103).
+    builtins: Vec<Arc<dyn Format>>,
     /// Where each format of `formats` came from, at the same index.
     origins: Vec<Origin>,
     /// Detection scores below this never select a format.
@@ -117,6 +120,7 @@ impl Registry {
         Self {
             factories: HashMap::new(),
             formats: Vec::new(),
+            builtins: Vec::new(),
             origins: Vec::new(),
             min_score: 50,
         }
@@ -139,7 +143,13 @@ impl Registry {
             include_str!("../../../formats/before-after.toml"),
         )?;
         registry.add_spec("devready", include_str!("../../../formats/devready.toml"))?;
+        registry.builtins = registry.formats.clone();
         Ok(registry)
+    }
+
+    /// The built-in format `id`, whatever layers replaced it (D103), when there is one.
+    pub fn builtin(&self, id: &str) -> Option<Arc<dyn Format>> {
+        self.builtins.iter().find(|f| &*f.id().0 == id).cloned()
     }
 
     /// The built-ins with discovered specs layered on top, in order (D95): each replaces the

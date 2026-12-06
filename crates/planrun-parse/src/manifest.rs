@@ -2,8 +2,8 @@
 //! inline clauses, and the entries they declare (decisions D27, D32, D41, D43–D45).
 
 use planrun_model::{
-    ChangeKind, LineRange, Manifest, ManifestEntry, ManifestPath, PathOrigin, PathPattern,
-    RepoPath, Span, TextRef,
+    ChangeKind, LineRange, Manifest, ManifestEntry, ManifestPath, ObjectId, PathOrigin,
+    PathPattern, RepoPath, Span, TextRef,
 };
 use regex::Regex;
 
@@ -15,7 +15,8 @@ pub struct ManifestRules {
     /// Over the marker paragraph; may capture `change` for items that are bare paths, and
     /// `items` for a manifest written inline (D43).
     pub marker: Regex,
-    /// Over each item or clause; captures `paths`, and `change` unless the marker does.
+    /// Over each item or clause; captures `paths`, and `change` unless the marker does; may
+    /// capture `blob`, the full id the one path must hold at the commit (D104).
     pub item: Regex,
     /// The captured change word and what it means.
     pub changes: Vec<(String, ChangeKind)>,
@@ -235,9 +236,10 @@ fn item_entries(
             .name("change")
             .map(|m| m.as_str())
             .or(item.marker_change)?;
-        Some((change_named(spec, word)?, caps.name("paths")?))
+        let blob = caps.name("blob").map(|m| m.as_str());
+        Some((change_named(spec, word)?, caps.name("paths")?, blob))
     });
-    let Some((change, paths)) = parsed else {
+    let Some((change, paths, blob)) = parsed else {
         errors.push(Diagnostic::error(
             "manifest-item",
             Some(item.span),
@@ -252,6 +254,18 @@ fn item_entries(
         item.base + offset(paths.start()),
         item.base + offset(paths.end()),
     );
+    let blob = match blob.map(ObjectId::parse).transpose() {
+        Ok(blob) => blob,
+        Err(e) => {
+            errors.push(Diagnostic::error(
+                "bad-blob",
+                Some(item.span),
+                e.to_string(),
+            ));
+            return;
+        }
+    };
+    let first = entries.len();
     let tail = &item.text[paths.end()..];
     let mut previous: Option<(RepoPath, PathOrigin)> = None;
     let mut after_dir = false;
@@ -275,7 +289,18 @@ fn item_entries(
             lines,
             span: item.span,
             origin,
+            blob: blob.clone(),
         });
+    }
+    let single = entries.len() == first + 1
+        && matches!(entries[first].path, ManifestPath::File(_))
+        && entries[first].change != ChangeKind::Delete;
+    if blob.is_some() && !single {
+        errors.push(Diagnostic::error(
+            "bad-blob",
+            Some(item.span),
+            "a blob id names the one file of a Create, Modify or Generated item".to_owned(),
+        ));
     }
 }
 

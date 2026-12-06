@@ -1,0 +1,12 @@
+{
+  "name": "planrun",
+  "description": "planrun's own Claude Code marketplace: one plugin, generated from the planrun binary.",
+  "owner": { "name": "Rens" },
+  "plugins": [
+    {
+      "name": "planrun",
+      "source": "./claude-plugin",
+      "description": "planrun for Claude Code: plans generated from verified commits, the plan guard, and the planrun skills."
+    }
+  ]
+}

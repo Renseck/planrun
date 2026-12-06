@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "integration-kit/rules.schema.json",
+  "title": "integration-kit rules.json",
+  "description": "A project's hand-written hook rules (contract/hook-io.md). The generator turns them into hooks/hints.json and hooks/hooks.json. Checks a schema can't express (regexes compile, if patterns name one of the rule's tools, names resolve to the project's commands, line budgets) are the generator's (tools/kit-build.ps1 New-KitHints).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "description": "Format version of this file."
+    },
+    "contextLines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ascii"
+      },
+      "description": "SessionStart lines; {version} becomes the plugin version."
+    },
+    "planRule": {
+      "$ref": "#/$defs/plain",
+      "description": "How the tool appears in plans the user executes (C6). SessionStart, skill-nudge and prompt keywords with planRule: true."
+    },
+    "contextHints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/name"
+      },
+      "uniqueItems": true,
+      "description": "Commands whose hint line SessionStart shows."
+    },
+    "planningSkills": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "planGlobs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "skillNudge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lines"
+      ],
+      "description": "PostToolUse Skill: lines when a planningSkills skill starts (after planRule; with the hints of functions; at most 8 in all).",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/plain"
+          }
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        }
+      }
+    },
+    "planRules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "description": "plan-gate: one rule of type script; the verdict is the project's Get-ProjectPlanVerdict (runtime A) or the native function the script names (runtime B). Type regex is reserved.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "script",
+          "message",
+          "retry"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "type": {
+            "const": "script"
+          },
+          "script": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+          },
+          "message": {
+            "$ref": "#/$defs/plain"
+          },
+          "retry": {
+            "$ref": "#/$defs/plain"
+          }
+        }
+      }
+    },
+    "promptKeywords": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "match"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "match": {
+            "type": "string",
+            "minLength": 1
+          },
+          "functions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "planRule": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "commandRules": {
+      "type": "array",
+      "description": "C5: what Claude hand-rolls instead of a project command. Mode context by default; deny only after the same correction twice.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "mode",
+          "tools",
+          "if",
+          "match",
+          "message"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "mode": {
+            "enum": [
+              "context",
+              "deny"
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Bash",
+                "PowerShell"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "if": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(Bash|PowerShell)\\(.+\\)$"
+            },
+            "minItems": 1,
+            "description": "Claude Code permission-rule syntax; one handler per pattern in hooks.json. Runtime B may ignore it."
+          },
+          "match": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Regexes on the raw command; all must match."
+          },
+          "unless": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Regexes on the raw command; none may match."
+          },
+          "script": {
+            "enum": [
+              "SedBulk"
+            ],
+            "description": "A named matcher of the runtime for what a regex can't see."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "message": {
+            "$ref": "#/$defs/plain"
+          }
+        }
+      }
+    },
+    "ownCalls": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Regexes for the project's own calls (e.g. the Bash form that imports the module); never nudged."
+    },
+    "commandRetry": {
+      "$ref": "#/$defs/plain",
+      "description": "Appended to a deny-mode command rule's reason."
+    },
+    "editStreak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minEdits",
+        "maxKeys",
+        "message",
+        "retry"
+      ],
+      "description": "edit-streak: the minEdits-th Edit carrying the same key is denied once per key; keys and remedy are the project's (Get-ProjectLineKeys, Format-ProjectEditRemedy).",
+      "properties": {
+        "minEdits": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "maxKeys": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "$ref": "#/$defs/plain"
+        },
+        "retry": {
+          "$ref": "#/$defs/plain"
+        }
+      }
+    }
+  },
+  "dependentRequired": {
+    "commandRules": [
+      "commandRetry"
+    ],
+    "planRules": [
+      "planGlobs"
+    ],
+    "skillNudge": [
+      "planningSkills"
+    ]
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "ascii": {
+      "type": "string",
+      "pattern": "^[\\x20-\\x7E]+$",
+      "description": "One printable ASCII line (injected verbatim)."
+    },
+    "plain": {
+      "type": "string",
+      "pattern": "^[\\x20-\\x5F\\x61-\\x7E]+$",
+      "description": "One printable ASCII line without backticks."
+    }
+  }
+}

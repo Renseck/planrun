@@ -8,23 +8,25 @@ name = "Assay plan (planbuild.py)"
 [detect]
 # Each pattern that matches a line outside fenced blocks adds its weight once.
 patterns = [
-  { regex = '^### P\d+[a-z]?(?:-\d+)?-T\d+: ', weight = 60 },
+  { regex = '^### [A-Z]\d+[a-z]?(?:-\d+)?-T\d+: ', weight = 60 },
   { regex = '^\*\*Step \d+ — ', weight = 25 },
   { regex = '^File `[^`]+` \((?:full contents|exact diff)', weight = 15 },
 ]
 
 [outline]
 tasks_after = { level = 2, regex = '^Tasks$' }
-# The phase includes the P: `P1`, `P3c-1`.
-task = { level = 3, regex = '^(?P<id>(?P<phase>P\d+[a-z]?(?:-\d+)?)-T(?P<ord>\d+)): (?P<title>.+)$' }
+# The phase includes its letter: `P1`, `P3c-1`, DevReady's `M8` (D104).
+task = { level = 3, regex = '^(?P<id>(?P<phase>[A-Z]\d+[a-z]?(?:-\d+)?)-T(?P<ord>\d+)): (?P<title>.+)$' }
 tasks_end_level = 2
 
 [outline.manifest]
 # The marker and its items are consumed by the outline; they fall in no step.
 marker = '^\*\*Files\*\*$'
-# An item may end in a parenthesised note: Modify `p` (restored from … in step 1).
-item = '^(?P<change>Create|Modify|Delete) `(?P<paths>[^`]+)`(?: \(.+\))?$'
-changes = { Create = "create", Modify = "modify", Delete = "delete" }
+# An item may end in a parenthesised note: Modify `p` (restored from … in step 1). A generated
+# plan ends it in the blob the path must hold at the commit: Modify `p` (blob `<40 hex>`) (D104).
+# `Generated` paths come from a command of the task and need no file action (D27).
+item = '^(?P<change>Create|Modify|Delete|Generated) `(?P<paths>[^`]+)`(?: \(blob `(?P<blob>[0-9a-f]{40})`\)| \(.+\))?$'
+changes = { Create = "create", Modify = "modify", Delete = "delete", Generated = "generated" }
 
 [[outline.steps]]
 block = "paragraph"

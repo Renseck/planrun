@@ -1,0 +1,510 @@
+//! `planrun generate` end to end (D105): a scratch, two task commits, the prose file; the plan
+//! it writes runs unattended to the same blobs; `--resume` goes on after a stop; a `--no-replay`
+//! draft fails `check`. Skipped without pwsh, unless `PLANRUN_REQUIRE_SHELLS` is set (D63).
+
+#[path = "../../../tests/support/fixture.rs"]
+mod fixture;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use fixture::Fixture;
+
+fn pwsh() -> bool {
+    let ok = Command::new("pwsh")
+        .args(["-NoProfile", "-Command", "exit 0"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok && std::env::var_os("PLANRUN_REQUIRE_SHELLS").is_some() {
+        panic!("pwsh is required (PLANRUN_REQUIRE_SHELLS)");
+    }
+    if !ok {
+        eprintln!("skipped: no pwsh");
+    }
+    ok
+}
+
+/// Runs `planrun args…` in `dir` with the fixture's environment and stdin closed.
+fn planrun(f: &Fixture, dir: &Path, args: &[&str]) -> (i32, String) {
+    planrun_env(f, dir, args, &[])
+}
+
+/// [`planrun`] with the variables `extra` set over the fixture's.
+fn planrun_env(
+    f: &Fixture,
+    dir: &Path,
+    args: &[&str],
+    extra: &[(&str, OsString)],
+) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(args)
+        .current_dir(dir)
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", f.outside().join("no-config"))
+        .envs(extra.iter().map(|(k, v)| (*k, v)))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), text)
+}
+
+fn git(f: &Fixture, dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .envs(f.env())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+const STEM: &str = "p1-greet";
+
+/// The scratch with two task commits and its prose file; returns the clone and the base.
+fn scratch(f: &Fixture, gate: &str) -> (PathBuf, String) {
+    scratch_in(f, gate, &f.scratch_area(), &[])
+}
+
+/// [`scratch`] in the scratch area `area`, which `extra` selects.
+fn scratch_in(
+    f: &Fixture,
+    gate: &str,
+    area: &Path,
+    extra: &[(&str, OsString)],
+) -> (PathBuf, String) {
+    let (code, out) = planrun_env(f, f.path(), &["scratch", "new", STEM], extra);
+    assert_eq!(code, 0, "{out}");
+    let name = f
+        .path()
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = area.join(format!("{name}-{STEM}"));
+    let clone = dir.join("clone");
+    let base = git(f, &clone, &["rev-parse", "HEAD"]);
+    std::fs::write(
+        clone.join("src/greet.rs"),
+        "//! Greetings.\n\npub fn greeting(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}\n",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let lib = std::fs::read_to_string(clone.join("src/lib.rs")).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(clone.join("src/lib.rs"), format!("pub mod greet;\n{lib}"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    git(f, &clone, &["add", "-A"]);
+    git(
+        f,
+        &clone,
+        &["commit", "-q", "-m", "P1-T1: the greet module"],
+    );
+    git(f, &clone, &["rm", "-q", "src/old.rs"]);
+    git(
+        f,
+        &clone,
+        &["commit", "-q", "-m", "P1-T2: remove the legacy module"],
+    );
+    let prose = format!(
+        r#"title = "Greeter — P1"
+goal = "A greet module."
+intro = "**Base:** the fixture."
+
+[tasks."P1-T1"]
+goal = "The greet module."
+commands = [["Gate", "git status --porcelain | Out-Null; $gate = $LASTEXITCODE; \"gate exit code: $gate\""]]
+
+[tasks."P1-T2"]
+goal = "Remove the legacy module."
+commands = [["Gate", {gate:?}]]
+"#
+    );
+    std::fs::write(dir.join("prose.toml"), prose).unwrap_or_else(|e| panic!("{e}"));
+    (clone, base)
+}
+
+const GATE: &str =
+    "git status --porcelain | Out-Null; $gate = $LASTEXITCODE; \"gate exit code: $gate\"";
+
+fn plan_path() -> String {
+    format!("docs/plans/{STEM}.md")
+}
+
+#[test]
+fn a_generated_plan_runs_unattended_to_the_verified_blobs() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan, "--json"],
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"ok\":true"), "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        text.starts_with("<!-- planrun-generate v1 format=assay "),
+        "{text}"
+    );
+    assert!(text.contains(" verified=yes "), "{text}");
+    assert!(text.contains("- Create `src/greet.rs` (blob `"), "{text}");
+    assert!(text.contains("committed P1-T2"), "{text}");
+    assert!(text.contains("gate exit code: 0"), "{text}");
+    let (code, out) = planrun(&f, f.path(), &["check", &plan]);
+    assert_eq!(code, 0, "{out}");
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun(&f, f.path(), &["run", &plan, "--auto", "read,build,modify"]);
+    assert_eq!(code, 0, "{out}");
+    for path in ["src/greet.rs", "src/lib.rs"] {
+        let spec = format!("HEAD:{path}");
+        assert_eq!(
+            git(&f, f.path(), &["rev-parse", &spec]),
+            git(&f, &clone, &["rev-parse", &spec])
+        );
+    }
+    let gone = Command::new("git")
+        .args(["cat-file", "-e", "HEAD:src/old.rs"])
+        .current_dir(f.path())
+        .envs(f.env())
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(!gone);
+}
+
+#[test]
+fn resume_goes_on_after_a_stop() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let flag = f.outside().join("fail-gate");
+    std::fs::create_dir_all(f.outside()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&flag, "").unwrap_or_else(|e| panic!("{e}"));
+    let gate = format!(
+        "$ref = if (Test-Path '{}') {{ 'refs/heads/none' }} else {{ 'HEAD' }}; git rev-parse -q --verify $ref | Out-Null; $gate = $LASTEXITCODE; \"gate exit code: $gate\"",
+        flag.display()
+    );
+    let (_, base) = scratch(&f, &gate);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan];
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("the run stopped"), "{out}");
+    assert!(!f.path().join(&plan).exists());
+    std::fs::remove_file(&flag).unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &[&args[..], &["--resume"]].concat());
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains(" verified=yes "), "{text}");
+}
+
+#[test]
+fn a_draft_is_not_run_and_fails_check() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (_, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &[
+            "generate",
+            &range,
+            "--scratch",
+            STEM,
+            "-o",
+            &plan,
+            "--no-replay",
+        ],
+    );
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = planrun(&f, f.path(), &["check", &plan]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unverified-plan"), "{out}");
+    let (code, out) = planrun(&f, f.path(), &["check", &plan, "--draft"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn since_reuses_the_unchanged_leading_task_after_a_fixup() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan];
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 0, "{out}");
+    std::fs::write(clone.join("NOTES.txt"), "notes\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&f, &clone, &["add", "-A"]);
+    git(&f, &clone, &["commit", "-q", "--amend", "--no-edit"]);
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &[&args[..], &["--since", &plan, "--json"]].concat(),
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"reused\":1"), "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains(" reused=1 "), "{text}");
+    assert!(text.contains("- Create `NOTES.txt` (blob `"), "{text}");
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun(&f, f.path(), &["run", &plan, "--auto", "read,build,modify"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A module named DevReady with a `replace` that rewrites the files of `-Path` with `-All`.
+const MODULE: &str = r#"function replace {
+    param([string]$Old, [string]$New, [string]$Path, [switch]$All, [switch]$DryRun)
+    $files = if (Test-Path $Path -PathType Leaf) { Get-Item $Path } else { Get-ChildItem $Path -Recurse -File }
+    foreach ($file in $files) {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        if ($All -and $text.Contains($Old)) {
+            [IO.File]::WriteAllText($file.FullName, $text.Replace($Old, $New))
+            "wrote $($file.Name)"
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_devready_replace_is_one_derived_step_that_runs_unattended() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let modules = f.outside().join("modules");
+    std::fs::create_dir_all(modules.join("DevReady")).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(modules.join("DevReady").join("DevReady.psm1"), MODULE)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let inherited = std::env::var("PSModulePath").unwrap_or_default();
+    let module_path = format!("{}{sep}{inherited}", modules.display());
+    let (code, out) = planrun_with(&f, f.path(), &["scratch", "new", STEM], &module_path);
+    assert_eq!(code, 0, "{out}");
+    let name = f
+        .path()
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = f.scratch_area().join(format!("{name}-{STEM}"));
+    let clone = dir.join("clone");
+    let base = git(&f, &clone, &["rev-parse", "HEAD"]);
+    let command = "replace 'greeting' 'salute' -Path src/lib.rs -All";
+    let ran = Command::new("pwsh")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("Import-Module DevReady; {command}"),
+        ])
+        .current_dir(&clone)
+        .envs(f.env())
+        .env("PSModulePath", &module_path)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    git(&f, &clone, &["add", "-A"]);
+    git(
+        &f,
+        &clone,
+        &["commit", "-q", "-m", "P1-T1: rename greeting"],
+    );
+    let prose = format!(
+        r#"title = "Greeter — rename"
+goal = "Rename greeting."
+intro = "**Base:** the fixture."
+
+[tasks."P1-T1"]
+goal = "Rename greeting to salute."
+commands = [["Gate", {GATE:?}]]
+
+[[tasks."P1-T1".derived]]
+run = {command:?}
+paths = ["src/lib.rs"]
+"#
+    );
+    std::fs::write(dir.join("prose.toml"), prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun_with(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan],
+        &module_path,
+    );
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        text.contains("Import-Module DevReady\nreplace 'greeting' 'salute'"),
+        "{text}"
+    );
+    assert!(text.contains("- Generated `src/lib.rs` (blob `"), "{text}");
+    assert!(!text.contains("File `src/lib.rs`"), "{text}");
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun_with(
+        &f,
+        f.path(),
+        &["run", &plan, "--auto", "read,build,modify"],
+        &module_path,
+    );
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        git(&f, f.path(), &["rev-parse", "HEAD:src/lib.rs"]),
+        git(&f, &clone, &["rev-parse", "HEAD:src/lib.rs"])
+    );
+}
+
+/// [`planrun`] with `PSModulePath` set.
+fn planrun_with(f: &Fixture, dir: &Path, args: &[&str], module_path: &str) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(args)
+        .current_dir(dir)
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", f.outside().join("no-config"))
+        .env("PSModulePath", module_path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), text)
+}
+
+/// D110: `generate` runs its plan through planrun-exec, not through `planrun run`, so Claude
+/// Code's `CLAUDECODE` does not stop it.
+#[test]
+fn generate_runs_under_claude_code() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (_, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(["generate", &range, "--scratch", STEM, "-o", &plan, "--json"])
+        .current_dir(f.path())
+        .envs(f.env())
+        .env("PLANRUN_CONFIG_DIR", f.outside().join("no-config"))
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("\"ok\":true"), "{text}");
+}
+
+/// D113: under the default scratch root (`%LOCALAPPDATA%\planrun\scratch`, padded here so the
+/// lengths are known), the run's worktree sits beside the clone. A tracked path that puts the
+/// worktree's longest file at 236 characters runs; in the layout before D113 (inside
+/// `clone\.git`) the same file would have been at 262, past Windows' 260.
+#[cfg(windows)]
+#[test]
+fn the_default_root_runs_a_long_tracked_path_beside_the_clone() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (area, extra) = default_root(&f);
+    let long = long_path(&f, &area, 236);
+    f.write(&long, b"long\n");
+    f.git(&["add", "-A"]);
+    f.git(&["commit", "-q", "-m", "a long path"]);
+    let (_, base) = scratch_in(&f, GATE, &area, &extra);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan, "--json"];
+    let (code, out) = planrun_env(&f, f.path(), &args, &extra);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"ok\":true"), "{out}");
+    let runs = area.join(format!("repo-{STEM}")).join("r");
+    let before = area
+        .join(format!("repo-{STEM}"))
+        .join("clone")
+        .join(".git")
+        .join("planrun");
+    assert!(runs.is_dir(), "no run folder beside the clone");
+    assert!(
+        !before.join("generate").exists(),
+        "the run is still inside the clone"
+    );
+}
+
+/// D113: one character more than the budget allows is refused before any worktree is made, with
+/// one error that names `PLANRUN_SCRATCH_DIR`.
+#[cfg(windows)]
+#[test]
+fn the_default_root_refuses_a_path_past_the_budget_up_front() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (area, extra) = default_root(&f);
+    let long = long_path(&f, &area, 241);
+    f.write(&long, b"long\n");
+    f.git(&["add", "-A"]);
+    f.git(&["commit", "-q", "-m", "a long path"]);
+    let (_, base) = scratch_in(&f, GATE, &area, &extra);
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan, "--json"];
+    let (code, out) = planrun_env(&f, f.path(), &args, &extra);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("path-too-long"), "{out}");
+    assert!(out.contains("241 characters"), "{out}");
+    assert!(out.contains("PLANRUN_SCRATCH_DIR"), "{out}");
+    assert!(
+        !area.join(format!("repo-{STEM}")).join("r").exists(),
+        "a run folder was made"
+    );
+    assert!(!f.path().join(&plan).exists(), "a plan was written");
+}
+
+/// The default scratch root under a `LOCALAPPDATA` of the fixture's own (D99), with
+/// `PLANRUN_SCRATCH_DIR` blanked (empty counts as unset).
+#[cfg(windows)]
+fn default_root(f: &Fixture) -> (PathBuf, Vec<(&'static str, OsString)>) {
+    let local = f.outside().join("AppData-Local");
+    let area = local.join("planrun").join("scratch");
+    let extra = vec![
+        ("LOCALAPPDATA", local.into_os_string()),
+        ("PLANRUN_SCRATCH_DIR", OsString::new()),
+    ];
+    (area, extra)
+}
+
+/// A tracked path whose file sits `total` characters deep in the run's worktree:
+/// `<area>\repo-<stem>\r\<8 hex>\wt\<path>`.
+#[cfg(windows)]
+fn long_path(f: &Fixture, area: &Path, total: usize) -> String {
+    assert_eq!(f.path().file_name().and_then(|n| n.to_str()), Some("repo"));
+    // `\repo-<stem>`, then `\r`, `\<8 hex>` and `\wt`.
+    let worktree = area.to_string_lossy().chars().count() + 6 + STEM.len() + 2 + 9 + 3;
+    let length = total - worktree - 1;
+    format!("deep/{}.md", "n".repeat(length - "deep/.md".len()))
+}

@@ -37,7 +37,11 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: clippy (e2e)
         run: cargo clippy -p planrun-cli --all-targets --features e2e -- -D warnings
+      - name: clippy (conformance)
+        run: cargo clippy -p planrun-cli --all-targets --features conformance -- -D warnings
       - name: test
         run: cargo test
       - name: test (e2e)
-        run: cargo test -p planrun-cli --features e2e --test run
+        run: cargo test -p planrun-cli --features e2e --test run --test generate
+      - name: test (conformance)
+        run: cargo test -p planrun-cli --features conformance --test claude_conformance

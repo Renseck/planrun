@@ -1,0 +1,22 @@
+{
+  "$schema": "./claude-kit/schema/integration.schema.json",
+  "name": "planrun",
+  "runtime": "B",
+  "kit": "claude-kit",
+  "plugin": "claude-plugin",
+  "version": { "file": "Cargo.toml", "pattern": "(?m)^version = \"([^\"]+)\"" },
+  "generator": {
+    "run": "cargo run -q -p planrun-cli -- claude plugin",
+    "check": "cargo run -q -p planrun-cli -- claude plugin --check"
+  },
+  "agentContract": { "files": ["crates/planrun-cli/src/main.rs"], "pattern": "after_help = \"Agent: (safe|dry-run-only|interactive)\\b" },
+  "nonInteractive": { "files": ["crates/planrun-cli/src/run.rs"], "pattern": "CLAUDECODE" },
+  "ruleEvidence": "tests/claude/command-rules/commands.json",
+  "installer": { "files": ["scripts/install.ps1", "scripts/install.sh"], "pattern": "claude plugin (marketplace add|install)" },
+  "evals": "tests/claude/eval/scenarios.json",
+  "conformance": ["session-start", "pre-edit:plan-gate", "command-rules:context"],
+  "tests": [
+    "cargo test",
+    "cargo test -p planrun-cli --features conformance --test claude_conformance"
+  ]
+}

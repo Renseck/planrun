@@ -1,0 +1,12 @@
+{
+  "$schema": "../claude-kit/schema/rules.schema.json",
+  "version": 1,
+  "contextLines": [
+    "{{Name}} {version} is installed. Prefer its commands over hand-rolled scripts.",
+    "Before first use, look a command up in the {{name}} skill. Agent modes: safe = you may run it; dry-run-only = run only the preview form, the user applies; interactive = do not run it, give the user the command."
+  ],
+  "planRule": "Plans the user executes: a repeated or mechanical step is one {{Name}} command with a preview first, never a long diff of the same edit.",
+  "contextHints": [],
+  "ownCalls": [],
+  "commandRetry": "This command is refused once per session. If the hand-rolled form is what you need, run it again and it will be allowed."
+}

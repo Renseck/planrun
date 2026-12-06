@@ -1,0 +1,3 @@
+# The vendored integration-kit is stored with LF line endings in every clone, whatever
+# core.autocrlf says, so its blob ids are the same everywhere (D104, D109).
+/claude-kit/** text eol=lf

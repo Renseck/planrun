@@ -1,0 +1,74 @@
+{
+  "$schema": "../claude-kit/schema/rules.schema.json",
+  "version": 1,
+  "contextLines": [],
+  "planRule": "Plans are generated, never hand-written: implement in a planrun scratch clone (one commit per task), then planrun generate (skill planrun-generate); commands and agent modes: skill planrun.",
+  "contextHints": [],
+  "planningSkills": [
+    "superpowers:writing-plans"
+  ],
+  "planGlobs": [
+    "**/docs/plans/*.md",
+    "**/superpowers/**/plans/*.md",
+    "**/plans/*.md"
+  ],
+  "planRules": [
+    {
+      "id": "plan-generated",
+      "type": "script",
+      "script": "GeneratedPlan",
+      "message": "planrun: plans are generated from verified commits, not written by hand (D111).",
+      "retry": "If this file must be written by hand, write it again: the second try is allowed, once per file per session."
+    }
+  ],
+  "commandRules": [
+    {
+      "id": "scratch-clone",
+      "mode": "context",
+      "tools": [
+        "Bash",
+        "PowerShell"
+      ],
+      "if": [
+        "Bash(git clone *)",
+        "PowerShell(git clone *)"
+      ],
+      "match": [
+        "\\bgit\\s+clone\\b"
+      ],
+      "unless": [
+        "https?://",
+        "git@",
+        "ssh://",
+        "planrun\\s+scratch"
+      ],
+      "uses": [
+        "generate"
+      ],
+      "message": "A clone to build or replay a plan: planrun scratch new <plan stem> makes the build clone (core.autocrlf=false, prose.toml beside it), and planrun generate replays its commits once at the base."
+    },
+    {
+      "id": "hand-replay",
+      "mode": "context",
+      "tools": [
+        "Bash",
+        "PowerShell"
+      ],
+      "if": [
+        "Bash(git worktree add *)",
+        "PowerShell(git worktree add *)"
+      ],
+      "match": [
+        "\\bgit\\s+worktree\\s+add\\b[^|;&\\n]*--detach"
+      ],
+      "uses": [
+        "generate"
+      ],
+      "message": "A worktree to build or replay a plan's commits: planrun scratch new <plan stem> makes the build clone, and planrun generate replays the commits once at the base and checks every blob."
+    }
+  ],
+  "ownCalls": [
+    "^\\s*planrun(\\.exe)?\\s"
+  ],
+  "commandRetry": "This command is refused once per session. If the hand-rolled form is what you need, run it again and it will be allowed."
+}

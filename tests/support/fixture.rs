@@ -6,7 +6,9 @@
 //! (`XDG_CACHE_HOME`), the synthetic DevReady effects file (`PLANRUN_DEVREADY_EFFECTS`,
 //! D100), so no test reads the machine's DevReady module, and a repo-file folder of its own
 //! (`DEVREADY_REPOS_DIR`, D101, missing until a test writes it), so no test reads Rens' repo
-//! files.
+//! files, a scratch area of its own (`PLANRUN_SCRATCH_DIR`, D107), and Claude Code's markers
+//! (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`) blanked, so `run` does not refuse (D110) when Claude
+//! Code runs the suite.
 
 #![allow(dead_code)]
 
@@ -91,6 +93,12 @@ impl Fixture {
         self.base.join("repos")
     }
 
+    /// The fixture's scratch area (`PLANRUN_SCRATCH_DIR`, D107); missing until a test makes a
+    /// scratch.
+    pub fn scratch_area(&self) -> PathBuf {
+        self.base.join("scratch")
+    }
+
     /// The environment every git call of a test gets.
     pub fn env(&self) -> Vec<(OsString, OsString)> {
         let var = |k: &str, v: &str| (OsString::from(k), OsString::from(v));
@@ -117,6 +125,14 @@ impl Fixture {
                 OsString::from("DEVREADY_REPOS_DIR"),
                 self.repos().into_os_string(),
             ),
+            (
+                OsString::from("PLANRUN_SCRATCH_DIR"),
+                self.scratch_area().into_os_string(),
+            ),
+            // Claude Code's markers, blanked (empty counts as unset, D110): the binaries a test
+            // starts behave as in a terminal when Claude Code runs the suite.
+            var("CLAUDECODE", ""),
+            var("CLAUDE_CODE_ENTRYPOINT", ""),
             var("GIT_AUTHOR_NAME", "planrun test"),
             var("GIT_AUTHOR_EMAIL", "test@planrun.invalid"),
             var("GIT_COMMITTER_NAME", "planrun test"),

@@ -32,6 +32,38 @@ pub struct Options {
     pub restart: bool,
 }
 
+/// Which command asks: `run` without `--dry-run`, or `resume`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Executes {
+    /// `planrun run`.
+    Run,
+    /// `planrun resume`.
+    Resume,
+}
+
+/// Whether Claude Code started this process: `CLAUDECODE` is set and not empty. Empty counts as
+/// unset, so the tests' fixture environment can blank it for the binaries they start.
+pub fn under_claude_code() -> bool {
+    std::env::var_os("CLAUDECODE").is_some_and(|v| !v.is_empty())
+}
+
+/// D110: plans are executed by Rens, not under Claude Code. Under Claude Code, `run` (without
+/// `--dry-run`) and `resume` refuse before reading the plan, name the form that is allowed, and
+/// exit 1. `generate` runs its plan through planrun-exec and never comes here.
+pub fn refused_under_claude_code(verb: Executes, plan: &Path, out: &mut String) -> Option<u8> {
+    if !under_claude_code() {
+        return None;
+    }
+    let allowed = match verb {
+        Executes::Run => format!("planrun run --dry-run {}", plan.display()),
+        Executes::Resume => format!("planrun status {}", plan.display()),
+    };
+    out.push_str(&format!(
+        "planrun: plans are executed by Rens, not under Claude Code (D110). Check it instead: {allowed}\n"
+    ));
+    Some(PLAN_ERRORS)
+}
+
 /// The repository, the plan's journal and its recorded path.
 struct Context {
     ws: Workspace,

@@ -1,0 +1,15 @@
+{
+  "//": "Invoke-Kit.ps1 scaffold: template -> target per runtime. Placeholders: {{name}} (lower-case id), {{Name}} (display name), {{owner}}. TODO values are for the project to fill; /integrate audit reports what is still missing.",
+  "files": [
+    { "template": "marketplace.json", "target": ".claude-plugin/marketplace.json", "runtime": ["A", "B"] },
+    { "template": "plugin.json", "target": "claude-plugin/.claude-plugin/plugin.json", "runtime": ["A", "B"] },
+    { "template": "rules.json", "target": "claude-plugin/rules.json", "runtime": ["A", "B"] },
+    { "template": "SKILL.md.template", "target": "claude-plugin/skills/{{name}}/SKILL.md", "runtime": ["A", "B"] },
+    { "template": "scenarios.json", "target": "test/claude/eval/scenarios.json", "runtime": ["A", "B"] },
+    { "template": "claude-integration.json", "target": "claude-integration.json", "runtime": ["A", "B"] },
+    { "template": "runtime-a/project.ps1", "target": "claude-plugin/hooks/lib/project.ps1", "runtime": ["A"] },
+    { "template": "runtime-a/project-pre-edit.ps1", "target": "claude-plugin/hooks/lib/project-pre-edit.ps1", "runtime": ["A"] },
+    { "template": "runtime-a/Build-ClaudePlugin.ps1", "target": "dev/Build-ClaudePlugin.ps1", "runtime": ["A"] },
+    { "template": "runtime-b/hooks.json", "target": "claude-plugin/hooks/hooks.json", "runtime": ["B"] }
+  ]
+}

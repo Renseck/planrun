@@ -1,0 +1,30 @@
+---
+name: {{name}}
+description: Use when a task could use {{Name}}'s commands instead of hand-rolled ones (TODO: the situations, in the user's words), and when writing plans the user executes.
+---
+
+# {{Name}}
+
+TODO: what {{Name}} is, in two sentences. The SessionStart lines are a reminder; this skill is the reference.
+
+## Calling {{Name}}
+
+TODO: the invocation form from Claude's shell, quoting, cost per call, how to look a command up.
+
+## Agent modes
+
+- **safe**: run it when it fits the task.
+- **dry-run-only**: run only the preview form; show the user the preview and the command that applies it.
+- **interactive**: needs a human; don't run it, give the user the command.
+- Under Claude Code nothing prompts (CLAUDECODE is set): a command that would ask reports the switch that doesn't ask, and changes nothing.
+
+## Plans the user executes
+
+TODO: the native form, one command per repeated edit, preview first, a verification step after every apply.
+
+## Commands
+
+Generated from the agent contract in {{Name}}'s docs. Edit the docs, not this list.
+
+<!-- BEGIN GENERATED: dev/Build-ClaudePlugin.ps1 (do not edit by hand) -->
+<!-- END GENERATED -->

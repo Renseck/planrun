@@ -105,6 +105,7 @@ pub fn outline(
                 offset(doc.source.text().len()),
             )
         }),
+        generated: None,
     };
     Ok(Outline {
         meta,

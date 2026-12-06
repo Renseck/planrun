@@ -44,7 +44,8 @@ Symlink escapes are refused by the workspace at write time. Nothing outside the 
 written except under `.git/planrun/` and the OS temp directory.
 
 Amended by D42 (wildcards), D51 (Windows-reserved spellings), D52 (pre-images in the object
-database, the writer's temp file) and D83 (`planrun update` writes its own install directory).
+database, the writer's temp file), D83 (`planrun update` writes its own install directory) and
+D106 (the scratch area, and the plan `planrun generate -o` writes).
 
 ## D8 Formats are data first; built-ins are specs too
 
@@ -878,7 +879,8 @@ per format. The tables are Rust constants in `crates/planrun-exec/src/policy/hea
   (`local_classes`), whose output stays in the terminal (D16).
 
 Amended by D72 (sed; xtask and repository scripts stay Destructive), D100 (DevReady
-classes from the installed module) and D101 (repo-file classes for exact repo-script commands).
+classes from the installed module), D101 (repo-file classes for exact repo-script commands) and
+D102 (`Import-Module DevReady` is Read).
 
 ## D69 `--auto`, and what P4 decides for P5
 
@@ -1032,6 +1034,8 @@ Amends D22. The commit script still runs as written, and may gate itself on `$ga
   session would send the commit block into a session without its variables.
 - A Gate's confirmation always asks (D11); "no" counts as failed.
 
+Amended by D104 (the blob ids a generated plan records are an input of the gate).
+
 ## D76 The journal
 
 Amends D18; corrects architecture.md §6.6.
@@ -1067,7 +1071,8 @@ Amends D18; corrects architecture.md §6.6.
 - **An observer** sees every appended record and every path a step's commit wrote; planrun-cli
   uses it for its fault seam (D82).
 
-Amended by D90 (a journal takes any number of observers).
+Amended by D90 (a journal takes any number of observers), D103 (`unverified` in the `run`
+record) and D104 (the `blob-override` record).
 
 ## D77 Resume, and one planrun per repository
 
@@ -1252,6 +1257,8 @@ step needs a token.
 - **Cleanup.** Every planrun start removes `planrun.old[.exe]` and `planrun.new[.exe]` beside its
   executable, best effort and silently: one or two file removals, no process. On Windows the
   `.old` of the update just made stays until the next start, because it is still running.
+
+Amended by D108 (`planrun update` has the new executable rewrite the capability file beside it).
 
 ## D84 The TUI: one plan view, two modes
 
@@ -1463,6 +1470,9 @@ Supersedes "a duplicate id is an error" for discovered formats (architecture.md 
 - `FormatSource` (built in, user file, repository file) is in planrun-model, which both
   planrun-parse (the registry's `Origin`) and planrun-exec (discovery) use (D2).
 
+Amended by D103 (a generated plan is read with the built-in format its marker names, whatever
+the layers).
+
 ## D96 Discovery: format specs and plan files
 
 Amends D41 and D9. Decided in the P7 brainstorm (docs/superpowers/specs/2026-11-28-discovery-design.md).
@@ -1614,7 +1624,7 @@ so a DevReady release needs no step in planrun.
   `gprune -DryRun`, `jqpath` and `sha256` are Read.
 
 Amended by D101: Rens' repo file classes the exact `pwsh -NoProfile -File` form of a named head,
-and unknown commands after this file.
+and unknown commands after this file. Amended by D102: the exact `Import-Module DevReady` is Read.
 
 ## D101 Repo-file classes for exact repo-script commands
 
@@ -1668,3 +1678,218 @@ marketplace and planrun (2026-11-26 to 2026-12-04), all 160 typed-yes actions we
   `Repo classes changed since the run started`.
 - **Tests never read Rens' files:** `Fixture::env` sets `DEVREADY_REPOS_DIR` to a folder of the
   fixture's own, missing until a test writes it.
+
+## D102 `Import-Module DevReady` is Read
+
+Amends D68 and D100. Design: `docs/superpowers/specs/2026-12-05-generate-design.md`.
+
+- The pwsh statement `Import-Module DevReady` is Read when its arguments are exactly one bare
+  word equal to `DevReady`, ignoring case. A parameter (`-Force`, `-Name`, `-Global`, …), a path,
+  a second word, a variable or a quoted word keeps it Destructive.
+- The arm sits in `heads::pwsh` before the `PWSH_DESTRUCTIVE` arm; `import-module` stays in that
+  list, so DevReady's effects file still cannot class any other form (D100).
+- **The loosening.** A step that imported DevReady was Destructive and asked for a typed yes; it
+  now runs under its other statements' classes, unattended under `--auto read,build,modify`. The
+  import loads the module pwsh resolves first on `PSModulePath`, whose effects file planrun
+  already trusts. DevReady 1.27.0's `DevReady.psm1` only dot-sources its own files, and
+  re-attaches hooks only when `$global:DevReadyHooksReattach` is set, which a `-NoProfile`
+  session never sets. DevReady makes "importing writes nothing" a guarded property (its backlog
+  M5-6).
+- **Not settled:** a step that calls `replace` without the import runs `replace.exe` while planrun
+  classes DevReady's `replace`. Steps `planrun generate` writes always carry the import (D105).
+
+## D103 Generated plans: the marker
+
+The first line of a plan `planrun generate` wrote:
+`<!-- planrun-generate v1 format=<id> planrun=<x.y.z> base=<id> head=<id> prose=<sha256>
+tasks=<fp>[,<fp>…] verified=<yes|no> reused=<n> sha256=<sha256> -->` on one line, these fields
+in this order. Ids are 40 lowercase hex (planrun's git layer reads SHA-1 repositories only);
+`prose` and `sha256` are 64; each `<fp>` is 12; `reused` is at most the number of tasks.
+
+- `sha256` covers the text after the marker line, LF line endings; `prose` is the prose file's
+  bytes. planrun-parse reads the marker before format selection (`PlanMeta::generated`). A first
+  line that starts like a marker and breaks the grammar is `bad-marker`.
+- A marked plan is parsed with the built-in format the marker names; the user's and the
+  repository's layers (D95) do not apply to it.
+- Check rules: `edited-after-generate` (a warning: the hash does not match), `unverified-plan`
+  (an error for `verified=no`, unless `check --draft`), `blob-missing` (an error: a verified plan
+  without a blob id on a Create, Modify or Generated file entry); `check --prose <file>` warns
+  `prose-changed`.
+- `run` and `resume` refuse a draft unless `--unverified`; the `run` record then says
+  `unverified: true`. `status` reads drafts.
+
+## D104 The assay grammar for generated plans, and the blob check
+
+- A Files item may end in ``(blob `<40 hex>`)``: the blob the item's one file must hold at the
+  commit. `ManifestEntry::blob`; a spec's `item` regex may capture `blob`. Only on one file of a
+  Create, Modify or Generated item: otherwise `bad-blob`, at parse time.
+- The assay phase is a capital letter and a number (`P12`, `M8`, `P3c-1`); `Generated` is an
+  assay change (D27: it needs no file action).
+- **The gate.** Before the Commit, every task path with a recorded blob must hold it on disk
+  (git's filtered id, what staging stores), and when any entry records one, a Delete entry's
+  path must be absent. A difference closes the gate (D75) and names the paths. Only the task's
+  paths are compared, so a base that moved since does not matter, and the executing repository
+  needs no scratch object. Opened with a typed `yes`, it is journaled as `blob-override` with
+  the paths, after `gate-override`: the executed tree is not the verified one.
+
+## D105 `planrun generate`
+
+Design: `docs/superpowers/specs/2026-12-05-generate-design.md`; the proposal it implements:
+`docs/superpowers/specs/2026-12-05-pack-proposal.md`.
+
+- **One run.** The commits of `<base>..<head>` and the prose file build a draft `WritePlan`; the
+  assay writer writes it; its parse is checked (`from_ir(Plan) == WritePlan`); that parsed plan
+  runs once in a worktree at the base; the run's summary lines and the commits' blob ids go into
+  it; `from_ir` writes the final plan, and its parse must `normalize` to what ran. The plan is
+  written only then (D3).
+- **Crates.** The writer, `from_ir` and `normalize` are planrun-parse's (`write/`): pure, the
+  reader's inverse. A crate `planrun-generate` (model, parse, exec) holds the rest.
+- **The run** uses `--auto read,build,modify`, repo classes included, never wider. A question
+  ends it, except: a step the prose file skips is answered "skip" (and its task's gate opened),
+  a Manual is acknowledged, resume's "run again" is answered run. It keeps planrun's own journal
+  in the worktree's git directory; `--resume` continues it (D77).
+- **Content.** Added files and modified files up to 220 lines (planbuild's `FULL_LIMIT`) are full
+  contents, longer ones `git diff`; `full`/`diff` override per path; no final newline or a mode
+  line means a diff. CR bytes, non-UTF-8 or more than 1 MiB is refused unless derived. A derived
+  change is a command and the paths it produces (`Generated` entries); it gets `Import-Module
+  DevReady` when it calls a DevReady function. The commit step prints `committed <id>`.
+- **Refusals.** A merge, a `fixup!`/`squash!` commit, a subject without `<phase>-T<n>: `; tasks
+  ordered by ordinal, unique, one phase, commit tasks rising with the commits (`commit = false`
+  tasks exist only in the prose file; `<base>..<base>` is legal); an empty goal or intro; a task
+  without a command unless `verify = "none: <reason>"`; a last command that does not set `$gate`.
+- **`--since <plan>`** reuses the leading tasks whose fingerprint (parent and commit trees, prose
+  entry, commands with their classes and skips, summary prefixes) equals the previous plan's, and
+  runs from the first changed task in a new session, as resume does. **`--no-replay`** writes a
+  `verified=no` draft and runs nothing.
+- The run is the scratch build's own verification, before any plan exists: it is not autonomous
+  execution of a plan Rens approved.
+
+## D106 Writing outside the repository
+
+Amends D7 and CLAUDE.md hard rule 6. Paths in actions are `RepoPath`. Outside the repository
+planrun writes only `.git/planrun/`, the OS temp directory, and the scratch area (D107), which
+only `planrun generate` and `planrun scratch new` write. The working tree gets only what the plan
+writes, and the plan file `planrun generate -o` writes, after its round trip passed.
+
+## D107 The scratch area and `planrun scratch`
+
+Amended by D113 (`generate`'s run beside the clone, Windows' path limit).
+
+- `%LOCALAPPDATA%\planrun\scratch\` on Windows, `$XDG_DATA_HOME/planrun/scratch/` or
+  `~/.local/share/planrun/scratch/` elsewhere; `PLANRUN_SCRATCH_DIR` overrides it (tests).
+- One folder per plan, `<repo>-<plan stem>`: `scratch.toml` (origin, origin URL, base, plan,
+  created), `prose.toml`, `clone/` (with `generate`'s run under `clone/.git/planrun/generate/`).
+- A clone, not a worktree of Rens' repository: no hooks run there, and it gets no refs, no
+  worktree entry and no config change. A local clone hardlinks its objects on one volume.
+  `core.autocrlf=false`, a branch `scratch/<stem>`, and the origin's own `remote.origin.url`, so
+  the repo-file key (D101) is the same in the scratch.
+- `planrun scratch new <stem> [--base <rev>]`, `list` (plan, state new/generated/executed,
+  size), `prune [--plan] [--executed] [--older-than <days>] [--apply]`: a preview unless
+  `--apply`; nothing without a filter; only folders with `scratch.toml`. Executed: the origin's
+  journal for the stem ends in a completed run.
+
+## D108 The capability file
+
+Amends D83. `planrun-capabilities.json` beside the executable:
+`{"schema":1,"version":"<x.y.z>","capabilities":["generate"]}`. The binary writes it
+(`planrun capabilities --write`); both install scripts and `planrun update` (through the new
+executable) run that. The integration-kit's plan-gate resolves `planrun` on `PATH` and reads the
+file beside it, without starting planrun: no file, or no `generate`, means no planrun, and the
+guard does nothing. Starting planrun from pwsh measured 17–35 ms against about 80 ms left in the
+pre-edit budget.
+
+## D109 The planrun plugin: kit runtime B
+
+Supersedes the pack proposal 6.2's "kit runtime A" and the generate design's release step 2 (the
+kit's plan-gate guard). Amends D83 and D106. Design:
+`docs/superpowers/specs/2026-12-06-planrun-claude-integration-design.md`.
+
+- **planrun answers its own hooks** (integration-kit 1.4.0, `contract/runtime-b.md`):
+  `planrun claude hook <hook> [arg]`, in the crate `planrun-claude` (model and parse, never exec:
+  D2 holds). Rules come from `claude-plugin/rules.json`, compiled in; `planrun claude plugin`
+  writes plugin.json, hooks.json and the `planrun` skill's command list from the binary.
+- **Registered hooks:** SessionStart (one line: the plan rule), pre-edit's plan-gate (D111) and
+  two command rules in context mode, `scratch-clone` and `hand-replay`. claude-integration.json
+  declares `conformance: session-start, pre-edit:plan-gate, command-rules:context`; the kit's
+  cases for them run in `cargo test -p planrun-cli --features conformance`.
+- **Never a blocking exit.** Claude Code blocks a PreToolUse call on exit 2 (probed on 2.1.322).
+  `main` hands `claude hook` its raw arguments before clap, skipping leading flags; unknown
+  arguments are ignored and logged once per session as `unknown-args`. Errors and panics end in
+  one stderr line, decision `error`, exit 0.
+- **The capability file gates the hooks** (D108): without `generate` in
+  `planrun-capabilities.json` beside the executable, every hook does nothing. The `conformance`
+  build, test only, takes it as present and reads `PLANRUN_HOOK_RULES` and
+  `PLANRUN_HOOK_VERSION`; a release build ignores both (tested).
+- **The plugin follows the binary.** The installers register it after the binary: a release
+  install pins the marketplace to its tag (`Renseck/planrun#v<version>`), a from-source install
+  registers a staged copy (`%LOCALAPPDATA%\planrun\claude-marketplace`, a folder marketplace is
+  read live), and both warn about another `planrun` first on `PATH`. **Amends D83:** `planrun
+  update` re-pins a GitHub marketplace to the new tag (remove, add, install).
+- **Amends D106:** planrun also writes its hook log, `~/.planrun/claude-hooks.log` and its
+  rotation `.log.1`, and per-session hook state under the OS temp directory. DevReady's timeline
+  does not read the log.
+- The command rules ship from labelled evidence (R2.2): `tests/claude/command-rules/labels.json`,
+  the 40 lowest hash ids of each rule's transcript hits, precision 0.95 and 0.905 against the
+  0.80 bar. Their raw commands stay in `tests/corpus/local/` (hard rule 10).
+- D9: no new dependency (`regex`, `serde`, `serde_json` in planrun-claude; `regex` in
+  planrun-cli's tests).
+
+## D110 Plans are not executed under Claude Code
+
+`planrun run` without `--dry-run`, and `planrun resume`, refuse with exit 1 when `CLAUDECODE`
+is set and not empty, naming the allowed form (`planrun run --dry-run <plan>`, `planrun status
+<plan>`). The check is planrun-cli's only: `generate` runs its plan through planrun-exec and is
+not affected (tested with `CLAUDECODE` set). `Fixture::env` blanks `CLAUDECODE` and
+`CLAUDE_CODE_ENTRYPOINT`, so the suites pass when Claude Code runs them.
+
+## D111 The plan guard
+
+pre-edit's plan-gate with planrun's verdict `GeneratedPlan`, on Write, Edit and MultiEdit:
+
+- **M:** the target exists and its first line starts like a `planrun generate` marker, wherever
+  it is: "change the commits or prose.toml, then generate again with `--since`".
+- **N:** the target does not exist, matches a plan glob (D96's defaults with a leading `**/`:
+  `**/docs/plans/*.md`, `**/superpowers/**/plans/*.md`, `**/plans/*.md`), is not a `README.md`,
+  and the text to be written has no marker: "implement in a scratch clone, then generate".
+- An existing hand-written plan is not denied. Deny once per file per session (the key is the
+  lower-cased path), then allow (`retry`). Without a session id, or without the capability, the
+  call is allowed. Only the target's first 256 bytes are read.
+
+## D112 Agent modes live in clap
+
+Each visible leaf command carries `after_help = "Agent: <mode>. <note>"` (safe, dry-run-only or
+interactive): the mode shows in `--help`, and `planrun claude plugin` writes the `planrun`
+skill's command list from clap's tree. Modes: safe for `list`, `check`, `show`, `status`,
+`generate`, `scratch new`, `scratch list`; dry-run-only for `run`, `scratch prune`,
+`capabilities`; interactive for `resume`, `update`, `tui`. A unit test pins them.
+
+## D113 `generate`'s run beside the clone, and Windows' path limit
+
+Amends D105 and D107. P13 was the first generated plan. Under the default scratch root, its run's
+worktree (`<scratch>/clone/.git/planrun/generate/<stem>/wt`, 141 characters) plus planrun's
+longest tracked path (125) came to 267 characters, past Windows' 260, and `git worktree add`
+failed (`Filename too long`).
+
+- **The run folder** is `<scratch>/r/<8 hex>`, beside `clone/`: the first four bytes of the plan
+  stem's SHA-256, stable, so `--resume` finds it. `<scratch>` is the per-repository-and-stem
+  folder (`<area>/<repo>-<stem>`), so two scratches never share a run folder, and
+  `planrun scratch prune` removes it with the scratch. For P13 the worktree is 95 characters,
+  221 with the longest path. The run folder stays after the run, as before: `--resume` needs
+  it, and the next run of the same stem replaces it. `scratch list` counts a scratch with `r/` (or the older
+  `clone/.git/planrun/generate/`) as generated.
+- **`core.longpaths=true`** on the clone, set by `scratch new` and again by every run (scratches
+  made before this decision).
+- **The refusal.** On Windows, before the worktree is made, `generate` measures the worktree's
+  path plus a separator plus the longest path tracked at the run's start commit or the head. Past
+  240 characters (260 less room for git's lock files and the temporary names build tools add)
+  it refuses with one error, code `path-too-long`, that names the length and
+  `PLANRUN_SCRATCH_DIR`. It never fails later in git or a build tool. Elsewhere there is no
+  budget.
+- **No `CARGO_TARGET_DIR`.** planrun's own target directory in the run reaches about 225
+  characters under the default root (the worktree plus `target\debug\incremental\…`, about 130).
+  planrun sets no tool-specific variable in the run; the 240 budget leaves the room.
+- **Tests:** a unit test of the run path under the default root (a 47-character stem fits with
+  a 125-character path, 48 is refused); two scratches with one stem get two run folders; on
+  Windows, an `e2e` generate under a `LOCALAPPDATA` of the fixture's own runs a tracked path that
+  puts a file 236 characters deep in the worktree (262 in the old layout), and refuses one at
+  241 before any run folder exists.

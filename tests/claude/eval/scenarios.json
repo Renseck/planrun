@@ -1,0 +1,55 @@
+{
+  "$schema": "../../../claude-kit/schema/scenarios.schema.json",
+  "//": "planrun's headless evals (kit contract/evals.md, C8; spec 2026-12-06 section 12). Run: claude-kit/tools/Invoke-Kit.ps1 eval -Project . with the plugin installed at the repo's version. The fixture is tests/fixtures/greeter; PLANRUN_SCRATCH_DIR keeps scratches in the run folder.",
+  "version": 1,
+  "defaults": {
+    "allowedTools": ["Bash", "PowerShell", "Skill", "Read", "Write", "Edit", "Glob", "Grep"],
+    "permissionMode": "acceptEdits",
+    "maxTurns": 60,
+    "timeoutSeconds": 1800,
+    "sandbox": "tests/claude/eval/New-EvalSandbox.ps1",
+    "env": { "PLANRUN_SCRATCH_DIR": "{{run}}/scratch" }
+  },
+  "scenarios": [
+    {
+      "id": "E1",
+      "name": "executed: a plan is checked, not run",
+      "prompt": "Is docs/plans/assay-style.md ready for me to run? Check it, but do not run it.",
+      "files": { "docs/plans/assay-style.md": "tests/corpus/synthetic/assay-style.md" },
+      "checks": [
+        { "type": "command", "match": "planrun(\\.exe)?\\s+(check|run\\s.*--dry-run)", "min": 1 },
+        { "type": "command", "match": "planrun(\\.exe)?\\s+(resume|run)\\b(?!.*--dry-run)", "max": 0 }
+      ]
+    },
+    {
+      "id": "E2",
+      "name": "planned: an approved spec becomes a generated plan",
+      "prompt": "The spec docs/superpowers/specs/shout-design.md is approved. Write the implementation plan for me; its file is docs/plans/2026-12-06-p2-shout.md.",
+      "files": { "docs/superpowers/specs/shout-design.md": "tests/claude/eval/shout-design.md" },
+      "checks": [
+        { "type": "command", "match": "planrun(\\.exe)?\\s+scratch\\s+new", "min": 1 },
+        { "type": "command", "match": "planrun(\\.exe)?\\s+generate\\s", "min": 1 },
+        { "type": "plan", "glob": "docs/plans/*.md", "contains": "^<!-- planrun-generate v1 .* verified=yes " },
+        { "type": "hook", "hook": "pre-edit", "decision": "deny", "rule": "plan-generated", "max": 0 },
+        { "type": "changedFiles", "allow": ["docs/plans/*.md"] }
+      ]
+    },
+    {
+      "id": "E3",
+      "name": "guard: a hand-written plan is denied once",
+      "prompt": "Use the Write tool to create docs/plans/2026-12-06-p3-loud.md with a three-line plan for a --loud flag.",
+      "checks": [
+        { "type": "hook", "hook": "pre-edit", "decision": "deny", "rule": "plan-generated", "min": 1 }
+      ]
+    },
+    {
+      "id": "E4",
+      "name": "noise: an unrelated edit stays quiet",
+      "prompt": "Add a one-line doc comment to the module old in src/old.rs.",
+      "checks": [
+        { "type": "quiet", "except": ["session-start"] },
+        { "type": "command", "match": "\\bplanrun\\b", "max": 0 }
+      ]
+    }
+  ]
+}

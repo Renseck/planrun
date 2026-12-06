@@ -1,14 +1,14 @@
 //! One task: preflight, its steps, file transactions, Manuals, `Generated` checks, and what is
 //! checked around its commit (D75, D78, D80).
 
-use planrun_model::{Action, ActionKind, RepoPath, Task};
+use planrun_model::{Action, ActionKind, ChangeKind, ManifestPath, RepoPath, Task};
 
 use super::gate::Gate;
 use super::resume::Past;
 use super::{Answer, Flow, Result, RunError, Runner, Typed, describe, is_file_action, task_paths};
 use crate::finding::{Finding, Severity};
 use crate::git::{GitError, StatusEntry};
-use crate::journal::{Outcome, PathBlob, Record};
+use crate::journal::{BlobMismatch, Outcome, PathBlob, Record};
 use crate::policy::Decision;
 use crate::preflight;
 use crate::transaction::{self, CommitCause};
@@ -442,11 +442,13 @@ impl Runner<'_> {
         if let Flow::Stop(why) = self.outside_dirt(pos)? {
             return Ok(Flow::Stop(why));
         }
-        let reasons = run.gate.reasons(&self.sessions);
+        let task = &self.plan.tasks[pos.task];
+        let mismatches = self.blob_mismatches(task)?;
+        let mut reasons = run.gate.reasons(&self.sessions);
+        reasons.extend(mismatches.iter().map(BlobMismatch::reason));
         if reasons.is_empty() {
             return Ok(Flow::Go);
         }
-        let task = &self.plan.tasks[pos.task];
         let mut text = vec![format!("the commit gate of {} is closed:", task.id)];
         text.extend(reasons.iter().map(|r| format!("  {r}")));
         text.push("type `yes` to commit anyway, or `quit`".to_owned());
@@ -465,6 +467,12 @@ impl Runner<'_> {
                     task: task.id.raw.to_string(),
                     reasons,
                 })?;
+                if !mismatches.is_empty() {
+                    self.append(Record::BlobOverride {
+                        task: task.id.raw.to_string(),
+                        paths: mismatches,
+                    })?;
+                }
                 Ok(Flow::Go)
             }
             Typed::Stop(why) => Ok(Flow::Stop(why)),
@@ -572,6 +580,51 @@ impl Runner<'_> {
             });
         }
         Ok(expect)
+    }
+
+    /// The task's paths that do not hold the blob the generated plan records (D104), before the
+    /// commit: a Create, Modify or Generated entry with a `blob` must hold it on disk (git's
+    /// filtered id, what staging stores), and when any entry has one, a Delete entry's path must
+    /// be absent. Hand-written plans record no blob: nothing is checked.
+    pub(crate) fn blob_mismatches(&self, task: &Task) -> Result<Vec<BlobMismatch>> {
+        if task.manifest.entries.iter().all(|e| e.blob.is_none()) {
+            return Ok(Vec::new());
+        }
+        let mut checks: Vec<(RepoPath, Option<String>)> = Vec::new();
+        for entry in &task.manifest.entries {
+            let ManifestPath::File(path) = &entry.path else {
+                continue;
+            };
+            match (&entry.blob, entry.change) {
+                (Some(id), _) => checks.push((path.clone(), Some(id.to_string()))),
+                (None, ChangeKind::Delete) => checks.push((path.clone(), None)),
+                _ => {}
+            }
+        }
+        let mut present = Vec::new();
+        for (path, _) in &checks {
+            let resolved = self.ws.resolve(path)?;
+            if resolved.exists() && !resolved.is_dir {
+                present.push(path);
+            }
+        }
+        let mut ids = self.ws.git().hash_paths(&present, true)?.into_iter();
+        let mut wrong = Vec::new();
+        for (path, plan) in &checks {
+            let disk = if present.contains(&path) {
+                ids.next()
+            } else {
+                None
+            };
+            if disk.map(|d| d.to_string()) != *plan {
+                wrong.push(BlobMismatch {
+                    path: path.clone(),
+                    disk,
+                    plan: plan.clone(),
+                });
+            }
+        }
+        Ok(wrong)
     }
 
     /// Why a commit script did not commit what it should (D79); see [`commit_problem`].

@@ -57,7 +57,10 @@ tasks_end_level = 2                                      # optional
 marker = '^\*\*Files\*\*$'                                # may capture `change` (`**Files:** create`)
 # and `items`: then the marker paragraph holds the manifest, split by `clause_list`, each
 # clause matched by `item`; text that declares nothing is shown as a Note (D43)
-item = '^(?P<change>Create|Modify|Delete) `(?P<paths>[^`]+)`$'   # `change` unless the marker has it
+item = '^(?P<change>Create|Modify|Delete) `(?P<paths>[^`]+)`$'   # `change` unless the marker has it;
+# an optional `blob` capture is the full id (40 hex) the item's one file must hold at the commit
+# (D104): the commit gate checks it. Only on a single file of a Create, Modify or Generated item
+# (`bad-blob` otherwise)
 changes = { Create = "create", Modify = "modify", Delete = "delete" }
 # → create | modify | rewrite | delete | test | generated (D27)
 path_list = ', '                                         # optional: split `paths` into several;

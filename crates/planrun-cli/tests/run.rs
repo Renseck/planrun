@@ -446,3 +446,38 @@ fn run_refuses_an_unfinished_run_and_restart_keeps_its_journal() {
         .count();
     assert_eq!(kept, 2);
 }
+
+/// D110: under Claude Code (`CLAUDECODE` set), `run` refuses with exit 1 and names its dry run,
+/// `resume` names `status`, and `run --dry-run` passes. Nothing is journaled.
+#[test]
+fn under_claude_code_run_and_resume_refuse_and_the_dry_run_passes() {
+    let f = fixture(false);
+    let plan = format!("../outside/{PLAN}");
+    let planrun = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+            .args(args)
+            .arg(&plan)
+            .current_dir(f.path())
+            .envs(f.env())
+            .env("CLAUDECODE", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        (output.status.code(), text)
+    };
+    let (code, text) = planrun(&["run", "--auto", AUTO]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not under Claude Code (D110)")
+            && text.contains(&format!("planrun run --dry-run {plan}")),
+        "{text}"
+    );
+    let (code, text) = planrun(&["resume"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(&format!("planrun status {plan}")), "{text}");
+    let (code, text) = planrun(&["run", "--dry-run"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!f.path().join(".git/planrun").exists());
+}

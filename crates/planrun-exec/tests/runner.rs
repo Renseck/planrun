@@ -672,3 +672,69 @@ fn a_gate_from_a_session_that_ended_runs_again_before_the_commit() {
     assert!(rerun, "{:?}", ui.shown);
     assert_eq!(subjects(&f), ["T1", "fixture"]);
 }
+
+/// The blob of `a\n` (`git hash-object --stdin`).
+const A_BLOB: &str = "78981922613b2afb6025042ff6bd878ac1994e85";
+
+fn blob_plan(ir: &mut Ir, blob: &str) -> planrun_model::Plan {
+    let mut manifest = ir.manifest(&[("a.txt", ChangeKind::Create, W)]);
+    manifest.entries[0].blob =
+        Some(planrun_model::ObjectId::parse(blob).unwrap_or_else(|e| panic!("{e}")));
+    let steps = vec![
+        vec![ir.write("a.txt", "a\n", WriteMode::Create)],
+        vec![ir.commit("git add -- a.txt; git commit -q -m 'T1'")],
+    ];
+    one(ir, manifest, steps)
+}
+
+#[test]
+fn a_recorded_blob_that_holds_keeps_the_gate_open() {
+    let f = Fixture::greeter(false);
+    let mut ir = Ir::default();
+    let plan = blob_plan(&mut ir, A_BLOB);
+    let answers = vec![choice(Choice::Run)];
+    let (finished, ui, records) = run(&f, &plan, AUTO, answers);
+    assert_eq!(
+        finished.end,
+        End::Completed,
+        "{:?} {:?}",
+        finished.reason,
+        ui.shown
+    );
+    assert!(
+        !records
+            .iter()
+            .any(|r| matches!(r, Record::BlobOverride { .. }))
+    );
+    assert_eq!(subjects(&f), ["T1", "fixture"]);
+}
+
+#[test]
+fn a_blob_mismatch_closes_the_gate_and_an_override_is_journaled_as_its_own_record() {
+    let f = Fixture::greeter(false);
+    let mut ir = Ir::default();
+    let other = "0123456789abcdef0123456789abcdef01234567";
+    let plan = blob_plan(&mut ir, other);
+    let answers = vec![typed("yes")];
+    let (finished, ui, records) = run(&f, &plan, AUTO, answers);
+    assert_eq!(
+        finished.end,
+        End::Completed,
+        "{:?} {:?}",
+        finished.reason,
+        ui.shown
+    );
+    assert_eq!(ui.asked, ["gate"]);
+    let paths = records.iter().find_map(|r| match r {
+        Record::BlobOverride { paths, .. } => Some(paths.clone()),
+        _ => None,
+    });
+    let paths = paths.unwrap_or_else(|| panic!("no blob-override"));
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].path.as_str(), "a.txt");
+    assert_eq!(
+        paths[0].disk.map(|d| d.to_string()).as_deref(),
+        Some(A_BLOB)
+    );
+    assert_eq!(paths[0].plan.as_deref(), Some(other));
+}

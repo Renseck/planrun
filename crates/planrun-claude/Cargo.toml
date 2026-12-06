@@ -1,0 +1,22 @@
+[package]
+name = "planrun-claude"
+description = "planrun's Claude Code hooks: the integration-kit's runtime B (D109)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+planrun-parse.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[features]
+# Test-only (kit runtime-b.md, Conformance): PLANRUN_HOOK_RULES and PLANRUN_HOOK_VERSION, the kit
+# fixture's names, plan verdict and project line, and the capability taken as present. No release
+# build compiles it.
+conformance = []
+
+[lints]
+workspace = true

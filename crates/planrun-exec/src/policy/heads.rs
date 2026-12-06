@@ -121,6 +121,7 @@ pub(super) fn pwsh(
         "new-item" => new_item(args),
         "tee-object" => tee_object(args),
         "foreach-object" => foreach_object(args),
+        "import-module" if devready_import(args) => ok(Read),
         _ if PWSH_DESTRUCTIVE.contains(&name) => {
             match repo.and_then(|r| r.pwsh_match(name, args)) {
                 Some(entry) => from_entry(entry, matched),
@@ -135,6 +136,13 @@ pub(super) fn pwsh(
             })
             .unwrap_or_else(|| no(format!("unknown command `{name}`"))),
     }
+}
+
+/// `Import-Module DevReady` exactly (D102): one bare word, `DevReady` in any case, and nothing
+/// else. It loads the module whose effects file planrun already trusts (D100); every other form
+/// of `Import-Module` stays Destructive.
+fn devready_import(args: &[Word]) -> bool {
+    matches!(args, [word] if word.bare().is_some_and(|w| w.eq_ignore_ascii_case("DevReady")))
 }
 
 /// The class of a matched repo-file entry.

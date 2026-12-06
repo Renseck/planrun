@@ -1,0 +1,320 @@
+{
+ "//": "Labels of the fixed samples (Export-Evidence.ps1: the 40 lowest hash ids of each rule's hits). hit = planrun's command would have done the job, judged with planrun 0.4.0: a clone or worktree to build, replay or check a plan (planrun scratch new, planrun generate). Labelled 2026-12-06 by Claude; confirmed by Rens in the plan review. Ids are hashes; no command text is kept here (CLAUDE.md hard rule 10).",
+ "scratch-clone": {
+  "hits": 92,
+  "sample": [
+   {
+    "id": "08f0ba12c873",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "0982e3c03ee9",
+    "label": "miss",
+    "reason": "a clone to look at a branch, no plan involved"
+   },
+   {
+    "id": "0b2cbf8abffd",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "0dd3b30cdac8",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "0ffc548b0e7d",
+    "label": "hit",
+    "reason": "the base clone of a hand-made plan generator"
+   },
+   {
+    "id": "133a68974b67",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "13aadf745fc1",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "1a5f21bed490",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "1c8873560dc2",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "1c98ac3b42c1",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "26d6f4432cd7",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "2ad7e647dea1",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "2dd7c5b01526",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "3186644bd357",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "344844d70f4a",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "3598a70f8b69",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "3959d38615c9",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "3963903da540",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "39fc20e383da",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "3cd057886b5a",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "40c349db3efe",
+    "label": "hit",
+    "reason": "the base clone of a hand-made plan generator"
+   },
+   {
+    "id": "422a213b0ee5",
+    "label": "miss",
+    "reason": "a clone to build an old binary, not a plan"
+   },
+   {
+    "id": "44c466a234e8",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "458442cfba59",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "472a2426b261",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "4a3fb528816e",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "4af0b735c98d",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "4d766fc58e93",
+    "label": "hit",
+    "reason": "a scratch clone to build a plan in"
+   },
+   {
+    "id": "4d9ba510937e",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "5120ff66d9f5",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "5402e304db1c",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "5418bd26fa00",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "5b8e7b2411d1",
+    "label": "hit",
+    "reason": "the base clone of a hand-made plan generator"
+   },
+   {
+    "id": "5f10248128de",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "6c06c83de670",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "6c89dc92f253",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "73263e076042",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "773e4a211ea3",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "77c0c9d4b752",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   },
+   {
+    "id": "789206433434",
+    "label": "hit",
+    "reason": "a clone to replay or check a plan"
+   }
+  ],
+  "precision": 0.95
+ },
+ "hand-replay": {
+  "hits": 21,
+  "sample": [
+   {
+    "id": "1f24706e2767",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "31d1dd7399a2",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "37f94c4ab486",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "3fd7527a2a39",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "411b2bba72ae",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "4899ad9c33f9",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "5e52de8f4926",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "6de6f663a062",
+    "label": "miss",
+    "reason": "a worktree for an unrelated check"
+   },
+   {
+    "id": "74d4bdc34e53",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "814ada8dd63a",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "99c49c5808a7",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "b52e22b462c7",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "b54691ed7139",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "b67ae9777211",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "c00c726a5af7",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "c4eeb44e3574",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "cc4c44a0fcbe",
+    "label": "miss",
+    "reason": "a worktree to measure a build size, no plan involved"
+   },
+   {
+    "id": "d328f0e81da7",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "e66bd80110a7",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "f9aac9788bc0",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   },
+   {
+    "id": "feb719d64e4d",
+    "label": "hit",
+    "reason": "a detached worktree at a plan commit, to build or replay the plan"
+   }
+  ],
+  "precision": 0.905
+ }
+}
