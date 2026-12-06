@@ -22,7 +22,7 @@ use planrun_exec::preflight;
 use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
 use planrun_exec::{devready, repo_file};
-use planrun_parse::{Diagnostics, Parsed, Registry, parse_plan, source};
+use planrun_parse::{Diagnostics, ParseOptions, Parsed, Registry, marker, parse_plan_with, source};
 
 use crate::view::{Detail, Viewer};
 
@@ -43,6 +43,12 @@ enum Command {
         /// Force a format id instead of detecting one.
         #[arg(long)]
         format: Option<String>,
+        /// Accept a `planrun generate --no-replay` draft instead of failing on it (D103).
+        #[arg(long)]
+        draft: bool,
+        /// The prose file a generated plan was made from: warn when it changed since (D103).
+        #[arg(long)]
+        prose: Option<PathBuf>,
     },
     /// Print the typed plan, or one task (`P1-T2`) or step (`P1-T2/1`, `P1-T2/intro`).
     Show {
@@ -79,6 +85,9 @@ enum Command {
         /// Give up the plan's unfinished run; its journal is kept under another name.
         #[arg(long)]
         restart: bool,
+        /// Run a `planrun generate --no-replay` draft, whose steps never ran (D103).
+        #[arg(long)]
+        unverified: bool,
     },
     /// Go on with the plan's interrupted or stopped run (D14).
     Resume {
@@ -99,6 +108,9 @@ enum Command {
         /// The last task (the journaled run's when not given).
         #[arg(long)]
         to: Option<String>,
+        /// Resume a `planrun generate --no-replay` draft, whose steps never ran (D103).
+        #[arg(long)]
+        unverified: bool,
     },
     /// What the plan's journal says: the tasks done, the one interrupted. Changes nothing.
     Status {
@@ -135,7 +147,18 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let mut out = String::new();
     let code = match &cli.command {
-        Command::Check { plan, format } => check(plan, format.as_deref(), &mut out),
+        Command::Check {
+            plan,
+            format,
+            draft,
+            prose,
+        } => check(
+            plan,
+            format.as_deref(),
+            ParseOptions { draft: *draft },
+            prose.as_deref(),
+            &mut out,
+        ),
         Command::Show {
             plan,
             target,
@@ -155,6 +178,7 @@ fn main() -> ExitCode {
             from,
             to,
             restart,
+            unverified,
             ..
         } => {
             let opts = run::Options {
@@ -164,7 +188,8 @@ fn main() -> ExitCode {
                 to: to.clone(),
                 restart: *restart,
             };
-            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+            let parse = ParseOptions { draft: *unverified };
+            with_plan(plan, format.as_deref(), parse, &mut out, |file, p, out| {
                 run::run(file, p, &opts, out)
             })
         }
@@ -175,6 +200,7 @@ fn main() -> ExitCode {
             run_expected_failures,
             from,
             to,
+            unverified,
         } => {
             let opts = run::Options {
                 auto: auto.clone(),
@@ -183,12 +209,15 @@ fn main() -> ExitCode {
                 to: to.clone(),
                 restart: false,
             };
-            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+            let parse = ParseOptions { draft: *unverified };
+            with_plan(plan, format.as_deref(), parse, &mut out, |file, p, out| {
                 run::resume(file, p, &opts, out)
             })
         }
         Command::Status { plan, format } => {
-            with_plan(plan, format.as_deref(), &mut out, |file, p, out| {
+            // A draft's journal is read like any other: status changes nothing.
+            let parse = ParseOptions { draft: true };
+            with_plan(plan, format.as_deref(), parse, &mut out, |file, p, out| {
                 run::status(file, p, out)
             })
         }
@@ -235,10 +264,11 @@ fn tui(plans_dir: Option<PathBuf>, out: &mut String) -> u8 {
 fn with_plan(
     path: &Path,
     format: Option<&str>,
+    options: ParseOptions,
     out: &mut String,
     f: impl FnOnce(&Path, &planrun_model::Plan, &mut String) -> u8,
 ) -> u8 {
-    match load(path, format, out) {
+    match load_with(path, format, options, out) {
         Loaded::Parsed(parsed, _, file) => f(&file, &parsed.plan, out),
         Loaded::Failed(code) => code,
     }
@@ -293,6 +323,10 @@ pub(crate) fn setup(out: &mut String) -> Result<Setup, u8> {
 }
 
 fn load(path: &Path, format: Option<&str>, out: &mut String) -> Loaded {
+    load_with(path, format, ParseOptions::default(), out)
+}
+
+fn load_with(path: &Path, format: Option<&str>, options: ParseOptions, out: &mut String) -> Loaded {
     let setup = match setup(out) {
         Ok(setup) => setup,
         Err(code) => return Loaded::Failed(code),
@@ -315,7 +349,7 @@ fn load(path: &Path, format: Option<&str>, out: &mut String) -> Loaded {
             return Loaded::Failed(USAGE);
         }
     };
-    match parse_plan(&setup.registry, &name, &bytes, format) {
+    match parse_plan_with(&setup.registry, &name, &bytes, format, options) {
         Ok(parsed) => {
             let id = parsed.plan.format.0.to_string();
             let label = setup
@@ -342,20 +376,51 @@ fn failed(name: &str, bytes: &[u8], diagnostics: &Diagnostics, out: &mut String)
     out.push_str(&format!("planrun: {name}: {errors} error{plural}\n"));
 }
 
-fn check(path: &Path, format: Option<&str>, out: &mut String) -> u8 {
-    let (parsed, label) = match load(path, format, out) {
+fn check(
+    path: &Path,
+    format: Option<&str>,
+    options: ParseOptions,
+    prose: Option<&Path>,
+    out: &mut String,
+) -> u8 {
+    let (parsed, label) = match load_with(path, format, options, out) {
         Loaded::Parsed(parsed, label, _) => (parsed, label),
         Loaded::Failed(code) => return code,
     };
     let plan = &parsed.plan;
     let name = plan.source.name.to_string();
     render::diagnostics(&name, plan.source.text(), &parsed.diagnostics.0, out);
+    if let Some(prose) = prose
+        && let Err(code) = prose_changed(plan, prose, out)
+    {
+        return code;
+    }
     render::coverage(plan, &parsed.coverage, out);
     out.push_str(&format!(
         "planrun: {name}: ok ({label}, {} tasks)\n",
         plan.tasks.len()
     ));
     OK
+}
+
+/// `check --prose`: a warning when the prose file no longer hashes to the marker's `prose`
+/// (D103); a usage error when it cannot be read or the plan has no marker.
+fn prose_changed(plan: &planrun_model::Plan, prose: &Path, out: &mut String) -> Result<(), u8> {
+    let Some(marker) = &plan.meta.generated else {
+        out.push_str("planrun: --prose: this plan has no `planrun generate` marker\n");
+        return Err(USAGE);
+    };
+    let bytes = std::fs::read(prose).map_err(|e| {
+        out.push_str(&format!("planrun: {}: {e}\n", prose.display()));
+        USAGE
+    })?;
+    if marker::sha256_hex(&bytes) != *marker.prose {
+        out.push_str(&format!(
+            "warning[prose-changed]: {} changed since this plan was generated from it\n",
+            prose.display()
+        ));
+    }
+    Ok(())
 }
 
 fn show(path: &Path, target: Option<&str>, format: Option<&str>, out: &mut String) -> u8 {

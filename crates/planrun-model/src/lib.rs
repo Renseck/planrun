@@ -12,6 +12,7 @@
 mod action;
 mod expect;
 mod ids;
+mod marker;
 mod path;
 mod pattern;
 mod plan;
@@ -24,6 +25,7 @@ pub use ids::{
     AbbrevBlobId, BlobIdError, FormatId, FormatSource, ObjectId, ObjectIdError, RecognizerId,
     TaskId,
 };
+pub use marker::GeneratedMarker;
 pub use path::{PathOrigin, RepoPath, RepoPathError};
 pub use pattern::{ManifestPath, PathPattern, PatternError};
 pub use plan::{ChangeKind, LineRange, Manifest, ManifestEntry, Plan, PlanMeta, Step, Task};

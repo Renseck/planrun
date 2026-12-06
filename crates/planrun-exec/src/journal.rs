@@ -144,6 +144,10 @@ pub enum Record {
         /// and in journals written before P11. Boxed: the record travels in the TUI's messages.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repo: Option<Box<RepoSource>>,
+        /// The plan is a `--no-replay` draft of `planrun generate`, run with `--unverified`
+        /// (D103): nothing in it was run before. Absent otherwise.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unverified: bool,
     },
     /// A task starts.
     TaskStart {

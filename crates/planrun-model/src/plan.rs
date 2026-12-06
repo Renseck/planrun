@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::Action;
 use crate::ids::{FormatId, ObjectId, TaskId};
+use crate::marker::GeneratedMarker;
 use crate::path::{PathOrigin, RepoPath};
 use crate::pattern::ManifestPath;
 use crate::source::PlanSource;
@@ -43,6 +44,9 @@ pub struct PlanMeta {
     pub preamble: Vec<TextRef>,
     /// The text after the tasks (`## Part 1 green state`, …): shown, never run.
     pub after_tasks: Option<Span>,
+    /// The marker line of a plan `planrun generate` wrote (decision D103).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<GeneratedMarker>,
 }
 
 /// One task.

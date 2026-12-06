@@ -210,6 +210,7 @@ fn run_record(devready: Option<EffectsSource>) -> Record {
         planrun: "0.0.0".to_owned(),
         devready,
         repo: None,
+        unverified: false,
     }
 }
 

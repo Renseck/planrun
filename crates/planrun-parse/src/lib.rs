@@ -21,6 +21,7 @@ pub mod document;
 pub mod format;
 mod kinds;
 pub mod manifest;
+pub mod marker;
 pub mod outline;
 pub mod patch;
 pub mod recognize;
@@ -50,6 +51,25 @@ pub struct Parsed {
     pub coverage: Vec<TaskCoverage>,
 }
 
+/// How a plan is parsed beyond its text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParseOptions {
+    /// A `verified=no` generated plan (a `--no-replay` draft) is accepted instead of being the
+    /// error `unverified-plan` (D103): `check --draft`, `run --unverified`.
+    pub draft: bool,
+}
+
+/// Parses and checks `bytes` as a plan named `name`, with the formats in `registry`, with the
+/// default [`ParseOptions`].
+pub fn parse_plan(
+    registry: &Registry,
+    name: &str,
+    bytes: &[u8],
+    format: Option<&str>,
+) -> Result<Parsed, Diagnostics> {
+    parse_plan_with(registry, name, bytes, format, ParseOptions::default())
+}
+
 /// Parses and checks `bytes` as a plan named `name`, with the formats in `registry`.
 ///
 /// `format` forces a format by id; otherwise the one with the highest detection score wins, and
@@ -58,22 +78,41 @@ pub struct Parsed {
 /// A plan is returned only when there is no error (`Never execute a partially parsed plan`,
 /// decision D3); otherwise every diagnostic comes back, in source order. Check rules run only
 /// when the outline and recognition had no errors.
-pub fn parse_plan(
+///
+/// A plan whose first line is a `planrun generate` marker (D103) is read with the built-in
+/// format the marker names, whatever `format` and the registry's layers say.
+pub fn parse_plan_with(
     registry: &Registry,
     name: &str,
     bytes: &[u8],
     format: Option<&str>,
+    options: ParseOptions,
 ) -> Result<Parsed, Diagnostics> {
     let source = source::load(name, bytes).map_err(Diagnostics::single)?;
+    let marker = marker::read(source.text()).map_err(Diagnostics::single)?;
     let doc = Document::build(source)?;
-    let format = registry.select(&doc, format).map_err(Diagnostics::single)?;
+    let format = match &marker {
+        Some(read) => registry.builtin(&read.marker.format).ok_or_else(|| {
+            Diagnostics::single(Diagnostic::error(
+                "bad-marker",
+                None,
+                format!(
+                    "the marker names `{}`, which is no built-in format",
+                    read.marker.format
+                ),
+            ))
+        })?,
+        None => registry.select(&doc, format).map_err(Diagnostics::single)?,
+    };
     let outline = format.outline(&doc)?;
     let (tasks, coverage) = recognize::recognize(format.as_ref(), &doc, &outline)?;
     let mut found = outside_notes(&doc, format.settings(), &outline);
+    let mut meta = outline.meta;
+    meta.generated = marker.as_ref().map(|read| read.marker.clone());
     let plan = Plan {
         source: doc.source,
         format: format.id().clone(),
-        meta: outline.meta,
+        meta,
         tasks,
     };
     let mut checked = Vec::new();
@@ -82,6 +121,9 @@ pub fn parse_plan(
     }
     let mut checked = format.settings().apply_checks(checked);
     check::drop_reported_write_modes(&mut checked);
+    if let Some(read) = &marker {
+        marker::check(read, &plan, options.draft, &mut checked);
+    }
     found.extend(checked);
     let mut diagnostics = Diagnostics(found);
     diagnostics.sort();
