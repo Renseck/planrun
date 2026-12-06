@@ -14,6 +14,7 @@ publish = false
 planrun-model = { path = "crates/planrun-model" }
 planrun-parse = { path = "crates/planrun-parse" }
 planrun-exec = { path = "crates/planrun-exec" }
+planrun-generate = { path = "crates/planrun-generate" }
 planrun-tui = { path = "crates/planrun-tui" }
 
 # Each dependency is justified in docs/decisions.md (D9). Add none without a line there.

@@ -708,6 +708,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "planrun-generate"
+version = "0.3.0"
+dependencies = [
+ "planrun-exec",
+ "planrun-model",
+ "planrun-parse",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "planrun-model"
 version = "0.3.0"
 dependencies = [

@@ -1,0 +1,57 @@
+//! Why `planrun generate` wrote no plan. Each kind has a stable kebab-case code for the JSON
+//! verdict.
+
+use planrun_exec::git::GitError;
+
+/// Why no plan was written (D3: no partial plan).
+#[derive(Debug, thiserror::Error)]
+pub enum GenerateError {
+    /// The prose file does not read.
+    #[error("the prose file: {0}")]
+    Prose(String),
+    /// The range holds something that is not one commit per task.
+    #[error("{0}")]
+    Range(String),
+    /// The prose file and the commits do not describe the same tasks, or a task lacks what the
+    /// quality floor asks (D105).
+    #[error("{0}")]
+    Refused(String),
+    /// A file cannot be written as plan text.
+    #[error("{path} in {task}: {why}")]
+    Content {
+        /// The task.
+        task: String,
+        /// The path.
+        path: String,
+        /// Why.
+        why: String,
+    },
+    /// The run stopped, or what it produced is not the commits'.
+    #[error("{0}")]
+    Run(String),
+    /// The written plan does not read back as the plan that ran.
+    #[error("the round trip failed: {0}")]
+    RoundTrip(String),
+    /// A git call failed.
+    #[error(transparent)]
+    Git(#[from] GitError),
+    /// A file operation failed.
+    #[error("{0}")]
+    Io(String),
+}
+
+impl GenerateError {
+    /// The stable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            GenerateError::Prose(_) => "bad-prose",
+            GenerateError::Range(_) => "bad-range",
+            GenerateError::Refused(_) => "refused",
+            GenerateError::Content { .. } => "unwritable-content",
+            GenerateError::Run(_) => "run-failed",
+            GenerateError::RoundTrip(_) => "round-trip",
+            GenerateError::Git(_) => "git",
+            GenerateError::Io(_) => "io",
+        }
+    }
+}

@@ -194,7 +194,7 @@ impl DevReadyEffects {
     }
 
     /// Whether the file lists `name` (lowercase).
-    pub(super) fn lists(&self, name: &str) -> bool {
+    pub fn lists(&self, name: &str) -> bool {
         self.functions.contains_key(name)
     }
 
