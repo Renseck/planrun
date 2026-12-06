@@ -55,6 +55,9 @@ Four crates, and the TUI's. The dependency arrows are the architecture (D2):
 - `planrun-cli` composes them.
 - `planrun-tui` (D84, D92) is a second front end over the same three, composed by planrun-cli as
   `planrun tui`; ratatui, crossterm and unicode-width are its dependencies only.
+- `planrun-generate` (D105) depends on model, parse and exec: it is the one crate that both runs
+  a plan and writes Markdown, which D2 keeps apart everywhere else. planrun-cli composes it as
+  `planrun generate`.
 
 Rust has no inheritance. "Inheritance and composition" here means: **traits** define each
 extension point (with default methods where a shared behaviour exists), **composition** builds
@@ -543,3 +546,27 @@ Its parts:
 Diagnostics carry a stable code, a span and related spans, rendered with `annotate-snippets`
 against the normalized text (file:line:col, the source lines, a caret). Execution failures show the
 action, its source line in the plan, the command output tail, and what is on disk now.
+
+## 9. Generate (planrun-generate, D102–D108)
+
+`planrun generate <base>..<head> --scratch <stem> -o <plan>` writes a plan from the commits of a
+scratch clone (D107) and the prose file beside it, then proves it:
+
+1. `build`: the commits (one per task, `<phase>-T<n>: <title>`) and `prose.toml` give a draft
+   `WritePlan` (planrun-parse `write/`): Files with no blob ids, file blocks by the 220-line
+   threshold, derived commands, the verify and commit steps, expectations without lines, a
+   marker with `verified=no`.
+2. `write::assay` writes it into `<clone>/.git/planrun/generate/<stem>/<stem>.md`; its parse must
+   give the same `WritePlan` back (`from_ir`).
+3. The parsed draft runs once, through the ordinary `Runner`, in a worktree at the base
+   (`…/<stem>/wt`), with `--auto read,build,modify` and a `Ui` that asks nobody (skips what the
+   prose file skips, acknowledges Manuals, stops on any other question). A journal observer ties
+   each script's output to its action.
+4. Each task's paths after the run must be its commit's blobs; the blob ids go into the Files
+   entries, each script's summary lines into its expectation. `from_ir` writes the final plan
+   with a verified marker and the verification note; its parse must `normalize` to the plan that
+   ran. Only then is `-o` written.
+
+At execution, the commit gate compares the task's paths with the recorded blob ids before the
+commit (D104). `--since` reuses unchanged leading tasks by fingerprint; `--resume` continues an
+interrupted run; `--no-replay` writes a draft that `check` refuses without `--draft`.

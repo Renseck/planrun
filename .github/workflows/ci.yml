@@ -40,4 +40,4 @@ jobs:
       - name: test
         run: cargo test
       - name: test (e2e)
-        run: cargo test -p planrun-cli --features e2e --test run
+        run: cargo test -p planrun-cli --features e2e --test run --test generate

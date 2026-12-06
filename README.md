@@ -13,6 +13,9 @@ planrun run    plan.md         execute interactively (--dry-run: change nothing)
 planrun resume plan.md         continue after an interruption, re-checking the disk
 planrun status plan.md         what the plan's journal says
 planrun update                 install the latest release (--check: only report)
+planrun scratch new p13        a clone of this repository to build a phase in (list, prune)
+planrun generate A..B --scratch p13 -o docs/plans/p13.md
+                               write the plan from the scratch's commits, run it once, prove it
 ```
 
 A plan can be named instead of given by path: `planrun run p7` runs the one plan whose file name

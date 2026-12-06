@@ -75,6 +75,7 @@ The strictest format; fully automatable. Example: `tests/corpus/synthetic/assay-
 | Expected | `Expected (exit code N; summary lines):` + `text` fence → exit code N (0 is Success) + summary lines |
 | Prose expected | `Expected: …` sentence → phrase table → exit expectation + prose |
 | Commit | the commit script, as written; it is gated by `$gate` in the plan itself, and planrun gates it on the task's verification too |
+| Marker | a first line `<!-- planrun-generate v1 … -->` marks a plan `planrun generate` wrote (D103): it is read with the built-in assay format, and `check` warns when its text changed since |
 
 Notes:
 

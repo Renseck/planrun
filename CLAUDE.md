@@ -19,7 +19,8 @@ crates/planrun-model   the IR: Plan, Task, Step, Action, Span/TextRef, RepoPath,
                        AbbrevBlobId
 crates/planrun-parse   Markdown → IR: source, document, format, spec, registry, outline,
                        manifest, recognizer, recognize, kinds/ (one file per recognizer kind),
-                       patch, check, diagnostic
+                       patch, check, diagnostic; marker (P12: a generated plan's first line);
+                       write/ (P12: the assay writer, from_ir, normalize)
 crates/planrun-exec    IR → effects: git, workspace, eol, tree, handler, transaction,
                        preflight, finding (P3); shell/ (sessions, kill.rs: the only unsafe
                        code), expect, policy/ (classifier, decisions; devready: DevReady's
@@ -28,9 +29,13 @@ crates/planrun-exec    IR → effects: git, workspace, eol, tree, handler, trans
                        lock.live, runner/preview (P6b); discover (P7: format specs, plan
                        globs, plan names); devready (P10: the probe for DevReady's
                        effects file); repo_file (P11: Rens' DevReady repo file, its key
-                       and name; policy/repo: its classes, D101)
+                       and name; policy/repo: its classes, D101); scratch (P12: the scratch
+                       area, D107)
+crates/planrun-generate  planrun generate (P12, D105): prose, history, build (the draft),
+                       run (the one run, recording, round trip), since, verdict
 crates/planrun-cli     the `planrun` binary: check, show (view, render), run (dry_run, run,
                        ui: line prompts), resume, status, update (P6a, D83), tui, list (P7);
+                       generate, scratch, capabilities (P12, D105, D107, D108);
                        the `e2e` test feature (e2e.rs)
 crates/planrun-tui     the TUI (P6c, docs/tui-design.md): app, driver, terminal, jobs,
                        worker (the runner's thread and its Ui); views plans, inspect, run,
@@ -60,8 +65,10 @@ scripts/               install.ps1, install.sh (release or --from-source, D83); 
    `ActionKind` follows docs/extending.md §4, all in one change, and only with Rens' agreement.
 5. **New plan styles are data first** (D8): a TOML spec, then a recognizer kind, then a hand-written
    `Format`, in that order of preference (docs/extending.md).
-6. **Paths in actions are `RepoPath`** (D7). Nothing outside the repository is written except
-   `.git/planrun/` and the OS temp directory. The working tree gets only what the plan writes.
+6. **Paths in actions are `RepoPath`** (D7). Outside the repository planrun writes only
+   `.git/planrun/`, the OS temp directory and the scratch area, which only `planrun generate` and
+   `planrun scratch new` write (D106, D107). The working tree gets only what the plan writes, and
+   the plan file `planrun generate -o` writes after its round trip passed.
 7. **Patches go through `git apply`** with exact context (D20). No fuzz, no `similar`-based
    patching.
 8. **Prose never passes a script on its own** (D11); expected failures are skipped by default (D12).
@@ -79,7 +86,7 @@ cargo test -- --ignored local_corpus      # parses the private real plans, when 
 cargo test -p planrun-cli --test local_classes -- --ignored --nocapture   # their script classes
 cargo test -p planrun-exec --test local_devready_effects -- --ignored --nocapture   # ../DevReady's file
 cargo clippy -p planrun-cli --all-targets --features e2e -- -D warnings
-cargo test -p planrun-cli --features e2e --test run   # the end-to-end runs (D82)
+cargo test -p planrun-cli --features e2e --test run --test generate   # the end-to-end runs (D82)
 cargo run -p planrun-cli -- check tests/corpus/synthetic/assay-style.md
 ```
 
@@ -108,8 +115,9 @@ feature of planrun-cli (D82).
   `tests/corpus/synthetic/` with its snapshot.
 - Execution tests run on a temporary copy of `tests/fixtures/greeter` (`git init` in the copy),
   never on this repository: `tests/support/fixture.rs` makes one under the OS temp directory,
-  with an environment that keeps the user's git configuration out, and DevReady's effects file
-  and repo files out (`PLANRUN_DEVREADY_EFFECTS`, `DEVREADY_REPOS_DIR`). A test keeps its state in
+  with an environment that keeps the user's git configuration out, DevReady's effects file
+  and repo files out (`PLANRUN_DEVREADY_EFFECTS`, `DEVREADY_REPOS_DIR`), and a scratch area of
+  its own (`PLANRUN_SCRATCH_DIR`). A test keeps its state in
   its fixture (git config, the shells' `XDG_CACHE_HOME`), never in the runner's home or in
   state shared with parallel tests (D99): Linux CI runs them concurrently and fast. Exec tests
   build the IR by hand (`crates/planrun-exec/tests/support/ir.rs`, D2); tests that need a
