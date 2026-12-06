@@ -29,6 +29,7 @@ pub mod recognizer;
 pub mod registry;
 pub mod source;
 pub mod spec;
+pub mod write;
 
 pub use diagnostic::{Diagnostic, Diagnostics, Severity};
 pub use recognize::TaskCoverage;
