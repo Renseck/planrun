@@ -275,6 +275,7 @@ impl<'r> Runner<'r> {
             at,
             question: question.kind.name().to_owned(),
             answer: answer.to_owned(),
+            why: question.kind.why(),
         })
     }
 

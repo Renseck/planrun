@@ -13,7 +13,7 @@ use crate::expect::{self, Aligned, Confirm, Mismatch, Reason, Verdict};
 use crate::journal::{Outcome, PathBlob, Record};
 use crate::policy::{Decision, DefaultClassifier, PolicyClass, Skip};
 use crate::shell::{RunStatus, ScriptRun};
-use crate::ui::{Choice, Position, Question, QuestionKind, RUN_SKIP_OR_QUIT};
+use crate::ui::{Choice, Position, Question, QuestionKind, RUN_SKIP_OR_QUIT, mismatch_line};
 
 /// What the matcher, and for a commit HEAD, concluded.
 enum Judged {
@@ -602,14 +602,4 @@ enum Resolved {
     Outcome(Outcome),
     Retry,
     Stop(String),
-}
-
-fn mismatch_line(m: &Mismatch) -> String {
-    match m {
-        Mismatch::Exit { expected, got } => match expected {
-            Some(e) => format!("exit: expected {e:?}, got {got:?}"),
-            None => format!("the block ended as {got:?}"),
-        },
-        Mismatch::Line { number, line } => format!("expected line {number} not found: {line}"),
-    }
 }

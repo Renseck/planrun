@@ -486,7 +486,10 @@ impl Run {
                 return self.refresh();
             }
             Record::Answer {
-                question, answer, ..
+                question,
+                answer,
+                why,
+                ..
             } => {
                 self.log(
                     now,
@@ -494,6 +497,9 @@ impl Run {
                     format!("answered {question}: {answer}"),
                     false,
                 );
+                for line in why {
+                    self.log(now, Label::Event, format!("  {line}"), false);
+                }
             }
             Record::GateOverride { .. } => {
                 self.log(

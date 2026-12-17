@@ -381,6 +381,71 @@ fn a_commit_that_does_not_move_head_is_a_mismatch() {
     );
 }
 
+/// Each `answer` record as (question, answer, why).
+fn answers(records: &[Record]) -> Vec<(String, String, Vec<String>)> {
+    records
+        .iter()
+        .filter_map(|r| match r {
+            Record::Answer {
+                question,
+                answer,
+                why,
+                ..
+            } => Some((question.clone(), answer.clone(), why.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// D116: the answer to a mismatch records why it was asked, each time it is asked.
+#[test]
+fn a_mismatch_answer_records_its_reasons() {
+    let f = Fixture::greeter(false);
+    let mut ir = Ir::default();
+    let lines = planrun_model::TextRef::Span(ir.text("ok: 1\nmissing\n"));
+    let mut check = ir.script("'ok: 1'");
+    if let ActionKind::RunScript(s) = &mut check.kind {
+        s.expect = Some(Expectation {
+            exit: ExitExpect::Success,
+            lines: Some(lines),
+            prose: None,
+            comments: None,
+        });
+    }
+    let plan = one(
+        &mut ir,
+        planrun_model::Manifest::default(),
+        vec![vec![check]],
+    );
+    let answers_given = vec![choice(Choice::Retry), choice(Choice::Quit)];
+    let (_, _, records) = run(&f, &plan, AUTO, answers_given);
+    let why = vec!["expected line 2 not found: missing".to_owned()];
+    assert_eq!(
+        answers(&records),
+        [
+            ("mismatch".to_owned(), "retry".to_owned(), why.clone()),
+            ("mismatch".to_owned(), "quit".to_owned(), why),
+        ]
+    );
+
+    let f = Fixture::greeter(false);
+    let mut ir = Ir::default();
+    let manifest = ir.manifest(&[("src/lib.rs", ChangeKind::Modify, W)]);
+    let steps = vec![vec![ir.commit(
+        "Add-Content -Path src/lib.rs -Value '// generated'; git add -- src/lib.rs; git commit -q -m 'T1'",
+    )]];
+    let plan = one(&mut ir, manifest, steps);
+    let (_, _, records) = run(&f, &plan, AUTO, vec![choice(Choice::Quit)]);
+    let [(question, answer, why)] = &answers(&records)[..] else {
+        panic!("{records:?}");
+    };
+    assert_eq!((question.as_str(), answer.as_str()), ("mismatch", "quit"));
+    assert!(
+        matches!(&why[..], [line] if line.contains("src/lib.rs")),
+        "{why:?}"
+    );
+}
+
 #[test]
 fn questions_carry_what_the_run_found() {
     let f = Fixture::greeter(false);

@@ -234,6 +234,34 @@ impl QuestionKind {
             QuestionKind::ResumeDirt { .. } => "resume-dirt",
         }
     }
+
+    /// What a `mismatch` question shows under `MISMATCH (...)`: each missed expectation, then
+    /// the commit problem. The journal's `answer` record keeps it (D116); empty for every other
+    /// question.
+    pub fn why(&self) -> Vec<String> {
+        let QuestionKind::Mismatch {
+            mismatches, commit, ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        mismatches
+            .iter()
+            .map(mismatch_line)
+            .chain(commit.clone())
+            .collect()
+    }
+}
+
+/// One missed expectation, as the mismatch question and the journal word it.
+pub fn mismatch_line(m: &Mismatch) -> String {
+    match m {
+        Mismatch::Exit { expected, got } => match expected {
+            Some(e) => format!("exit: expected {e:?}, got {got:?}"),
+            None => format!("the block ended as {got:?}"),
+        },
+        Mismatch::Line { number, line } => format!("expected line {number} not found: {line}"),
+    }
 }
 
 /// What the runner asks.

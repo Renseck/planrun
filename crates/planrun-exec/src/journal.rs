@@ -233,6 +233,11 @@ pub enum Record {
         question: String,
         /// The answer.
         answer: String,
+        /// For `mismatch`: the lines the question showed under `MISMATCH (...)`, each missed
+        /// expectation, then the commit problem (D116). Absent otherwise, and in journals
+        /// written before it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        why: Vec<String>,
     },
     /// The user opened the commit gate with a typed `yes` (D75).
     GateOverride {

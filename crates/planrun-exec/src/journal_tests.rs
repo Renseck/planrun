@@ -237,6 +237,31 @@ fn the_run_records_devready_source_is_optional() {
     assert_eq!(back, run_record(Some(found)));
 }
 
+/// D116: an `answer` record's `why` is optional: a journal written before it reads, and an
+/// answer with no reasons writes none.
+#[test]
+fn an_answers_why_is_optional() {
+    let old = r#"{"t":"answer","at":null,"question":"mismatch","answer":"retry"}"#;
+    let back: Record = serde_json::from_str(old).unwrap_or_else(|e| panic!("{e}"));
+    let answer = |why: Vec<String>| Record::Answer {
+        at: None,
+        question: "mismatch".to_owned(),
+        answer: "retry".to_owned(),
+        why,
+    };
+    assert_eq!(back, answer(Vec::new()));
+    let none = serde_json::to_string(&answer(Vec::new())).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!none.contains("why"), "{none}");
+    let line = "exit: expected Success, got Exited(1)".to_owned();
+    let some = serde_json::to_string(&answer(vec![line.clone()])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        some.contains(r#""why":["exit: expected Success, got Exited(1)"]"#),
+        "{some}"
+    );
+    let back: Record = serde_json::from_str(&some).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back, answer(vec![line]));
+}
+
 /// D101: the run record's repo source and an action's repo entries are optional, so journals
 /// written before P11 read, and an action no entry lowered writes none.
 #[test]

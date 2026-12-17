@@ -223,6 +223,11 @@ characters (D113): the default scratch root works for planrun itself. Then the v
 failed run's folder for `--resume`; a folder that cannot be removed is a warning (D114). Then
 0.4.1. Plan: `docs/plans/2026-12-06-p15-run-cleanup.md`.
 
+## P16 — Failures say why
+
+A mismatch records its reasons in the journal's `answer` record (D116). Design:
+`docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
+
 ## Backlog
 
 - **A mismatch without its reason (bug, first).** A script exited 0 with the expected output,
@@ -236,7 +241,7 @@ failed run's folder for `--resume`; a folder that cannot be removed is a warning
   backticked fragments matched against the output. Fix both the cause and the journal: a failed
   expectation records which one missed and why. **Cause found 2026-12-08** (P16 spec §2.2): not
   the prose. The commit script generated a task path, and D79's start snapshot called the commit
-  that held it a mismatch. The `answer` record holds no reason.
+  that held it a mismatch. The `answer` record now holds the reasons (P16-T1, D116).
 - **Retry re-runs a non-idempotent script.** Retrying a failed step re-runs the whole script; a
   script that ends in `git commit` then fails with nothing to commit. Partly an authoring fix:
   plans keep `git commit` in its own step, separate from verification, so retrying a verify step

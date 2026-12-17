@@ -411,8 +411,8 @@ with the schema version and the time: `run` (the plan's path and fingerprint, HE
 and range), `task-start`, `step-prepared` (the write-ahead record of a step: per path the
 pre-image id, the post-image's ids and mode, the directories it creates, the writer's temp
 name), `step-written`, `action-start` (with the decision and HEAD; for a Commit the task's paths
-as on disk), `action-end` (outcome, status, the last output lines, HEAD), the user's answers,
-`gate-override`, `task-end`, `run-end`. One write per record; `step-prepared`, `action-start`
+as on disk), `action-end` (outcome, status, the last output lines, HEAD), the user's answers
+(a mismatch's with its reasons, D116), `gate-override`, `task-end`, `run-end`. One write per record; `step-prepared`, `action-start`
 and `run-end` are synced. A torn last line is dropped, and cut off before the next append; any
 other bad line is an error. One planrun runs per repository at a time: `<git-dir>/planrun/lock`
 (D77). A run also holds `lock.live`, with a blocking lock once `lock` is held, so `lock::live`

@@ -1933,3 +1933,23 @@ always failed its round trip.
   refused by `generate` with its command, as a note is. The reason goes into the verification
   note, which holds no manual marker (it would read back as a Manual block and fail the round
   trip).
+
+## D116 A mismatch records its reasons
+
+The journal's `answer` record gets `why: [string]`: the lines the mismatch question showed under
+`MISMATCH (...)`, each missed expectation (`exit: expected …`, `expected line <n> not found: …`),
+then the commit problem (D79), if any. The text is the question's own
+(`QuestionKind::why`, `ui::mismatch_line`).
+
+- **Only for `question: "mismatch"`**, and left out when empty. An older journal without it
+  reads (`#[serde(default)]`). The journal's `v` stays 1: the field is additive and optional,
+  as `repo` on `action-start` was (D101).
+- **On `answer`, not `action-end`:** a mismatch is a question, and a retry asks again with new
+  reasons. `action-end` records an attempt's outcome for every action kind, most of which have
+  no mismatch. The gate's reasons are already journaled (`gate-override`).
+- **Where it shows:** the journal is the record. The TUI run view's event log puts the `why`
+  lines under "answered mismatch: …". `planrun status` and History show no answers, and still
+  show none.
+- **Why:** a mismatch in DevReady's effects-contract plan left a journal that said `outcome:
+  failed`, `status: Exited(0)` and nothing else; the cause had to be reconstructed from the
+  `action-start` snapshot (P16 spec §2.2).
