@@ -1,6 +1,7 @@
 //! The manifest keys of a format spec (docs/extending.md §2, decisions D26, D27, D32): an
 //! optional manifest, a marker that captures the change, sibling file names, `:lines` tokens,
-//! `Generated` entries, and a write whose op contradicts the manifest.
+//! `Generated` entries, a write whose op contradicts the manifest, and a marker without items
+//! (D115).
 
 use planrun_model::{ChangeKind, PathOrigin};
 use planrun_parse::{Registry, parse_plan};
@@ -64,6 +65,24 @@ fn a_task_may_have_no_manifest() {
     let parsed = parse("### Task 0: baseline\n\nNothing to write.\n")
         .unwrap_or_else(|codes| panic!("{codes:?}"));
     assert!(parsed.plan.tasks[0].manifest.span.is_none());
+}
+
+#[test]
+fn a_marker_without_items_declares_no_files_only_where_the_manifest_is_required() {
+    let text = "### Task 1: a\n\n**Files:**\n\nNothing to write.\n";
+    assert_eq!(parse(text).err(), Some(vec!["manifest-item"]));
+    let required = SPEC.replace("required = false\n", "");
+    let required = required.replace("manifest-undeclared = \"warning\"\n", "");
+    let registry = registry(&required);
+    let parsed = parse_plan(&registry, "t.md", text.as_bytes(), Some("t"))
+        .unwrap_or_else(|d| panic!("{:?}", d.error_codes()));
+    let manifest = &parsed.plan.tasks[0].manifest;
+    assert!(manifest.span.is_some() && manifest.entries.is_empty());
+    let writes = "### Task 1: a\n\n**Files:**\n\nCreate `src/a.rs`:\n\n```rust\na\n```\n";
+    let codes = parse_plan(&registry, "t.md", writes.as_bytes(), Some("t"))
+        .err()
+        .map(|d| d.error_codes());
+    assert_eq!(codes, Some(vec!["manifest-undeclared"]));
 }
 
 #[test]

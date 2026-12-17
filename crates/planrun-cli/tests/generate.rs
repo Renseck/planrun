@@ -193,6 +193,59 @@ fn a_generated_plan_runs_unattended_to_the_verified_blobs() {
 }
 
 #[test]
+fn a_zero_commit_plan_generates_and_checks() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (code, out) = planrun(&f, f.path(), &["scratch", "new", STEM]);
+    assert_eq!(code, 0, "{out}");
+    let name = f
+        .path()
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = f.scratch_area().join(format!("{name}-{STEM}"));
+    let head = git(&f, &dir.join("clone"), &["rev-parse", "HEAD"]);
+    let prose = r#"title = "Greeter — release"
+goal = "Release it."
+intro = "No code."
+
+[tasks."P2-T1"]
+commit = false
+title = "look"
+goal = "Look at the page."
+pre = "Open the page by hand."
+verify = "none: a look"
+
+[tasks."P2-T2"]
+commit = false
+title = "say"
+goal = "Say it."
+commands = [["Say", "\"released\""], ["Tag", "git tag v0"]]
+skip = [{ command = 1, reason = "the tag is pushed with the release" }]
+"#;
+    std::fs::write(dir.join("prose.toml"), prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{head}..{head}");
+    let plan = plan_path();
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan],
+    );
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains("### P2-T1: look\n"), "{text}");
+    assert!(text.contains("released"), "{text}");
+    assert!(
+        text.contains("- P2-T2, command 2: the tag is pushed with the release"),
+        "{text}"
+    );
+    let (code, out) = planrun(&f, f.path(), &["check", &plan]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
 fn resume_goes_on_after_a_stop() {
     if !pwsh() {
         return;

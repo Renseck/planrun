@@ -108,7 +108,8 @@ pub fn manifest(
             marker + 1
         }
         None => {
-            if items_end == marker + 1 {
+            // Where the manifest is required, a marker without items declares no files (D115).
+            if items_end == marker + 1 && !spec.required {
                 errors.push(Diagnostic::error(
                     "manifest-item",
                     Some(doc.blocks[marker].span),

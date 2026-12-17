@@ -1916,3 +1916,20 @@ output behind: 7.1 GB for P14.
 - **Tests (e2e):** after a passing `generate`, `r/` is empty and the clone has no other worktree;
   a failed run without `--keep-run` leaves no folder and `--resume` names the flag; with
   `--keep-run` the folder stays, and `--resume` passes and then removes it.
+
+## D115 A task without files in a generated plan
+
+Amends D27 for formats whose manifest is required (assay). The assay writer puts `**Files**`
+in every task, also a `commit = false` task that has no files, and the parser refused a marker
+without items (`manifest-item`), so a zero-commit `planrun generate` (`<head>..<head>`, D105)
+always failed its round trip.
+
+- **Where the manifest is required, a marker without items declares no files.** The manifest
+  checks still run on the task, so any file change in it is `manifest-undeclared`. Leaving the
+  marker out is still `manifest-missing`: a task says that it has no files.
+- **Where the manifest is optional, a marker without items stays `manifest-item`**: such a task
+  leaves the marker out.
+- **A `skip` reason that reads as a manual step** ("by hand", "manual step", "Rens runs") is
+  refused by `generate` with its command, as a note is. The reason goes into the verification
+  note, which holds no manual marker (it would read back as a Manual block and fail the round
+  trip).

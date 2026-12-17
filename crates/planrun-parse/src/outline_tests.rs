@@ -186,8 +186,9 @@ fn manifest_errors() {
     assert_eq!(codes(missing), ["manifest-missing"]);
     let item = outline_of("## Tasks\n\n### P1-T1: a\n\n**Files**\n\n- Rename `a`\n").1;
     assert_eq!(codes(item), ["manifest-item"]);
+    // D115: the assay manifest is required, so a marker without items declares no files.
     let empty = outline_of("## Tasks\n\n### P1-T1: a\n\n**Files**\n\nNothing.\n").1;
-    assert_eq!(codes(empty), ["manifest-item"]);
+    assert!(codes(empty).is_empty());
     let path = outline_of("## Tasks\n\n### P1-T1: a\n\n**Files**\n\n- Create `../x`\n").1;
     assert_eq!(codes(path), ["bad-path"]);
 }

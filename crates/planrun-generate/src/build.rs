@@ -248,6 +248,13 @@ fn build_task(
             s.command
         )));
     }
+    if let Some(s) = entry.skip.iter().find(|s| is_manual(&s.reason)) {
+        return Err(refused(format!(
+            "{id}: the reason for skipping command {} reads as a manual step (\"by hand\"); \
+             it goes into the verification note, which holds none: reword it",
+            s.command
+        )));
+    }
     let mut intro = vec![Block::Note(format!("**Goal:** {}", entry.goal.trim()))];
     for note in entry.notes.as_deref().map(paragraphs).unwrap_or_default() {
         if is_manual(&note) {

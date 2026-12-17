@@ -139,6 +139,11 @@ fn the_draft_carries_every_task_and_reads_back_as_written() {
         "{body}"
     );
     assert!(body.contains("\"committed P1-T2\""), "{body}");
+    reads_back(plan);
+}
+
+/// The plan, written as assay and parsed back, is the plan.
+fn reads_back(plan: &write::WritePlan) {
     let text = write::assay(plan);
     let registry = Registry::with_builtins().unwrap_or_else(|e| panic!("{e}"));
     let parsed = parse_plan_with(
@@ -179,6 +184,8 @@ commands = [["Tag", "git tag v0"]]
     let ids: Vec<&str> = built.plan.tasks.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, ["P2-T1", "P2-T2"]);
     assert_eq!(built.tasks[1].manual, 1);
+    assert!(built.plan.tasks.iter().all(|t| t.files.is_empty()));
+    reads_back(&built.plan);
 }
 
 #[test]
@@ -208,6 +215,13 @@ verify = \"none: x\"
                 "notes = \"Do it by hand: it replaces",
             ),
             "put it in `pre`",
+        ),
+        (
+            PROSE.replace(
+                "commands = [[\"Gate\", \"cargo test; $gate = $LASTEXITCODE; \\\"gate exit code: $gate\\\"\"]]\n\n[tasks.\"P1-T2\"]",
+                "commands = [[\"Gate\", \"cargo test; $gate = $LASTEXITCODE; \\\"gate exit code: $gate\\\"\"]]\nskip = [{ command = 0, reason = \"Rens runs it by hand\" }]\n\n[tasks.\"P1-T2\"]",
+            ),
+            "the reason for skipping command 0 reads as a manual step",
         ),
         (
             PROSE.replace("paths = [\"src/lib.rs\"]", "paths = [\"docs/**\"]"),

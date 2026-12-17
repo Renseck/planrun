@@ -69,7 +69,8 @@ path_list = ', '                                         # optional: split `path
 # list the en dash; a piece with `*`, `?` or `{` is a glob entry (D41). Pattern entries declare
 # the files they match and are never a write target.
 required = true                                          # optional, default true: false lets a
-                                                         # task have no manifest (D27)
+                                                         # task have no manifest (D27); true lets a
+                                                         # marker without items declare no files (D115)
 siblings = false                                         # optional, default false: a bare file
                                                          # name after `a/b.rs` is `a/<name>` (D32);
                                                          # without siblings it is Bare (D45)
