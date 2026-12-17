@@ -432,7 +432,7 @@ fn a_mismatch_answer_records_its_reasons() {
     let mut ir = Ir::default();
     let manifest = ir.manifest(&[("src/lib.rs", ChangeKind::Modify, W)]);
     let steps = vec![vec![ir.commit(
-        "Add-Content -Path src/lib.rs -Value '// generated'; git add -- src/lib.rs; git commit -q -m 'T1'",
+        "Add-Content -Path src/lib.rs -Value '// one'; git add -- src/lib.rs; git commit -q -m 'T1'; Add-Content -Path src/lib.rs -Value '// two'",
     )]];
     let plan = one(&mut ir, manifest, steps);
     let (_, _, records) = run(&f, &plan, AUTO, vec![choice(Choice::Quit)]);
@@ -440,10 +440,36 @@ fn a_mismatch_answer_records_its_reasons() {
         panic!("{records:?}");
     };
     assert_eq!((question.as_str(), answer.as_str()), ("mismatch", "quit"));
-    assert!(
-        matches!(&why[..], [line] if line.contains("src/lib.rs")),
-        "{why:?}"
+    let committed = f.git(&["rev-parse", "HEAD:src/lib.rs"]);
+    let disk = f.git(&["hash-object", "src/lib.rs"]);
+    let want = format!(
+        "the commit does not hold the task's files as they are on disk: `src/lib.rs` is {} in \
+         the commit and {} on disk",
+        &committed.trim()[..10],
+        &disk.trim()[..10]
     );
+    assert_eq!(why, &[want]);
+}
+
+/// D117: a commit script that writes a task path (a generator, `cargo fmt`) and commits it
+/// makes the commit; the check compares the commit with the disk after the script.
+#[test]
+fn a_commit_script_that_writes_a_task_path_commits_it() {
+    let f = Fixture::greeter(false);
+    let mut ir = Ir::default();
+    let manifest = ir.manifest(&[
+        ("src/lib.rs", ChangeKind::Modify, W),
+        ("docs/modules.txt", ChangeKind::Create, W),
+    ]);
+    let steps = vec![vec![ir.commit(
+        "New-Item -ItemType Directory -Force docs | Out-Null; Set-Content -NoNewline -Path docs/modules.txt -Value 'lib.rs'; Add-Content -Path src/lib.rs -Value '// generated'; git add -- src/lib.rs docs/modules.txt; git commit -q -m 'T1'",
+    )]];
+    let plan = one(&mut ir, manifest, steps);
+    let (finished, ui, records) = run(&f, &plan, AUTO, Vec::new());
+    assert_eq!(finished.end, End::Completed, "{:?}", ui.shown);
+    assert!(ui.asked.is_empty(), "{:?}", ui.asked);
+    assert!(answers(&records).is_empty());
+    assert_eq!(subjects(&f)[0], "T1");
 }
 
 #[test]

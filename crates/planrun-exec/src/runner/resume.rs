@@ -16,17 +16,17 @@ use std::collections::HashMap;
 
 use planrun_model::{RepoPath, Task};
 
-use super::task::commit_problem;
+use super::task::{commit_problem, disk_blobs};
 use super::{Answer, Flow, Result, Runner, Typed, task_paths};
 use crate::DoneState;
 use crate::done::{Seen, remove_temps, restorable, restore_step, step_state};
-use crate::git::{GitError, Head};
+use crate::git::Head;
 use crate::journal::{At, End, Line, Outcome, PathBlob, Record};
 use crate::policy::{EffectsSource, PolicyClass, RepoSource};
 use crate::preflight::Resumed;
 use crate::transaction::StepRecord;
 use crate::ui::{Choice, Question, QuestionKind, YES_OR_QUIT};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, WorkspaceError};
 
 /// What the run record of the chain says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,12 +136,12 @@ pub enum HeadVerdict {
 }
 
 /// What resume makes of HEAD being `now` (D77): the one judgement resume and the preview share.
-/// Reads git only.
+/// Reads git, and for a Commit that was running the task's paths on disk (D117).
 pub fn head_verdict(
     ws: &Workspace,
     analysis: &Analysis,
     now: &Head,
-) -> std::result::Result<HeadVerdict, GitError> {
+) -> std::result::Result<HeadVerdict, WorkspaceError> {
     if *now == analysis.head {
         return Ok(HeadVerdict::Unchanged);
     }
@@ -155,7 +155,12 @@ pub fn head_verdict(
     if !on_top || now.reference != head.reference {
         return Ok(HeadVerdict::Moved);
     }
-    if kind == "commit" && commit_problem(ws, head.commit.as_deref(), expect)?.is_none() {
+    let disk = || {
+        let paths: Vec<RepoPath> = expect.iter().map(|e| e.path.clone()).collect();
+        disk_blobs(ws, &paths)
+    };
+    // D117: the commit must hold the journaled paths as they are on disk now.
+    if kind == "commit" && commit_problem(ws, head.commit.as_deref(), &disk()?)?.is_none() {
         return Ok(HeadVerdict::CommitMade { at: at.clone() });
     }
     Ok(HeadVerdict::MovedByRunning {

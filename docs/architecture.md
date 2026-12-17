@@ -249,7 +249,8 @@ front end. They change rarely; formats change often. Details: [extending.md](ext
 4. Before the Commit: the task's `Generated` paths are checked once each, a Gate from a session
    that has ended runs again, dirt outside the task's paths is asked about (D80), and the commit
    gate (D75) must be open or opened with a typed `yes`. The plan's own commit script then runs
-   as written; it is made only when HEAD moved by one commit holding the task's paths (D79).
+   as written; it is made only when HEAD moved by one commit holding the task's paths as the
+   script left them on disk (D79, D117).
    After it, paths the commit changed outside the task are reported.
 5. `task-end`. Every way a run ends is journaled as `run-end`, except a kill (§6.6).
 

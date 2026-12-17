@@ -225,23 +225,13 @@ failed run's folder for `--resume`; a folder that cannot be removed is a warning
 
 ## P16 — Failures say why
 
-A mismatch records its reasons in the journal's `answer` record (D116). Design:
+A mismatch records its reasons in the journal's `answer` record (D116). The commit check
+compares the commit with the disk after the commit script, so a commit block that generates a
+task path and commits it is made (D117, amends D79). Design:
 `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
 
 ## Backlog
 
-- **A mismatch without its reason (bug, first).** A script exited 0 with the expected output,
-  yet planrun reported a mismatch, and the journal records `outcome: failed`, `status:
-  Exited(0)` without saying which expectation missed. Reproduction: DevReady commit `78e624c`,
-  `docs/superpowers/plans/2026-11-30-effects-contract.md`, Task 3 Step 5; journal
-  `DevReady/.git/planrun/2026-11-30-effects-contract.jsonl`. Its prose `Expected:` line held
-  backticked fragments (`Updated: module/DevReady/devready-effects.json`, `v1.19.1, 58 curated
-  functions, 59 with effects, ...`, `Claude plugin files are up to date.`, `"schema": 1`,
-  `71 passed`) and a literal `...` (three dots, not `…`). Suspects: the literal dots and the
-  backticked fragments matched against the output. Fix both the cause and the journal: a failed
-  expectation records which one missed and why. **Cause found 2026-12-08** (P16 spec §2.2): not
-  the prose. The commit script generated a task path, and D79's start snapshot called the commit
-  that held it a mismatch. The `answer` record now holds the reasons (P16-T1, D116).
 - **Retry re-runs a non-idempotent script.** Retrying a failed step re-runs the whole script; a
   script that ends in `git commit` then fails with nothing to commit. Partly an authoring fix:
   plans keep `git commit` in its own step, separate from verification, so retrying a verify step

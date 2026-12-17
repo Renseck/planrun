@@ -1160,6 +1160,8 @@ delete of an untracked file, and the writer's temp files.
 
 ## D79 When a commit counts as made
 
+Amended by D117 (the disk after the commit script, not at its start).
+
 A Commit is made only when HEAD moved by exactly one commit on the HEAD before it and that
 commit's tree holds the task's paths as they were on disk when the Commit started: its file
 actions, `Generated` paths and manifest file entries, journaled in the Commit's `action-start`
@@ -1953,3 +1955,28 @@ then the commit problem (D79), if any. The text is the question's own
 - **Why:** a mismatch in DevReady's effects-contract plan left a journal that said `outcome:
   failed`, `status: Exited(0)` and nothing else; the cause had to be reconstructed from the
   `action-start` snapshot (P16 spec §2.2).
+
+## D117 The commit check reads the disk after the commit script
+
+Amends D79. A Commit counts as made when HEAD moved by exactly one commit on the HEAD before it
+and that commit's tree holds the task's paths **as they are on disk when the commit script
+ended** (absent paths absent). D79 compared it with the disk when the Commit started.
+
+- **Why:** a commit script that writes a task path itself (a generator, `cargo fmt`) commits the
+  new blob, which is what it should commit; the start snapshot called that a mismatch. DevReady's
+  effects-contract plan hit it: its commit block generated `devready-effects.json` and committed
+  it, and planrun reported a mismatch (P16 spec §2.2). Hand-written superpowers plans put
+  generators in the commit step; generated plans (D105) never do, and are unaffected: their blob
+  gate (D104) runs before the commit, and their commit scripts only stage.
+- **The `action-start` snapshot stays** as it is: journaled, and what resume uses to tell
+  whether the Commit started.
+- **What still fails:** a commit script that leaves a task path changed but uncommitted (it
+  staged too little), a script that changes a task path after its `git commit`, HEAD that did
+  not move, and HEAD that moved by other than one commit.
+- **The reason names both sides:** "the commit does not hold the task's files as they are on
+  disk: `<path>` is `<commit blob>` in the commit and `<disk blob>` on disk", each blob as 10
+  hex digits or `absent`. The old wording named only the path.
+- **Resume (D77)** applies the same rule to a Commit that was running: the journaled paths as
+  they are on disk now. Before, it used the `action-start` snapshot, the same defect; the P16
+  spec said resume already read the disk, which the code did not. `head_verdict` now returns a
+  `WorkspaceError`, since it reads the disk.

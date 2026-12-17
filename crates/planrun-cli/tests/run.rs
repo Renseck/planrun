@@ -2,7 +2,8 @@
 //! --auto read,build,modify` on a fixture copy makes the two commits with the expected trees,
 //! and a run killed mid-task resumes and completes without writing anything twice. Built only
 //! with the `e2e` feature (D82): answers come from a pipe, and `PLANRUN_E2E_ABORT` ends the
-//! process at a named seam. Each leg spells out its prompts.
+//! process at a named seam. Each leg spells out its prompts. Also: a commit step that writes its
+//! own file and commits it (D117).
 
 #[path = "../../../tests/support/fixture.rs"]
 mod fixture;
@@ -480,4 +481,51 @@ fn under_claude_code_run_and_resume_refuse_and_the_dry_run_passes() {
     let (code, text) = planrun(&["run", "--dry-run"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(!f.path().join(".git/planrun").exists());
+}
+
+/// D117: a hand-written plan whose commit step writes a task file and then commits it (a
+/// generator in the commit block) runs to its commit unattended: the commit is checked against
+/// the disk after the script, not the start snapshot.
+#[test]
+fn a_commit_step_that_writes_its_file_commits_it() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let plan = "# Generated docs\n\n\
+                **Goal:** a generated file, committed by the step that generates it.\n\n\
+                ---\n\n\
+                ### Task 1: The module list\n\n\
+                **Files:**\n\
+                - Create: `docs/modules.txt`\n\n\
+                - [ ] **Step 1: Generate and commit**\n\n\
+                ```bash\n\
+                mkdir -p docs && printf 'greet.rs\\nlib.rs\\n' > docs/modules.txt\n\
+                git add docs/modules.txt\n\
+                git commit -q -m \"docs: module list\"\n\
+                ```\n";
+    std::fs::write(f.outside().join("generated.md"), plan).unwrap_or_else(|e| panic!("{e}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_planrun"))
+        .args(["run", "--auto", AUTO, "../outside/generated.md"])
+        .current_dir(f.path())
+        .envs(f.env())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(
+        f.git(&["log", "-1", "--format=%s"]).trim(),
+        "docs: module list",
+        "{text}"
+    );
+    assert_eq!(
+        f.read("docs/modules.txt").unwrap_or_default(),
+        b"greet.rs\nlib.rs\n"
+    );
+    assert_eq!(f.status(), "", "{text}");
 }

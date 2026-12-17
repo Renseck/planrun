@@ -7,13 +7,13 @@ use super::gate::Gate;
 use super::resume::Past;
 use super::{Answer, Flow, Result, RunError, Runner, Typed, describe, is_file_action, task_paths};
 use crate::finding::{Finding, Severity};
-use crate::git::{GitError, StatusEntry};
+use crate::git::{BlobId, GitError, StatusEntry};
 use crate::journal::{BlobMismatch, Outcome, PathBlob, Record};
 use crate::policy::Decision;
 use crate::preflight;
 use crate::transaction::{self, CommitCause};
 use crate::ui::{Choice, Position, Question, QuestionKind, YES_OR_QUIT};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, WorkspaceError};
 
 /// The state of the task being run.
 pub(crate) struct TaskRun {
@@ -556,30 +556,10 @@ impl Runner<'_> {
         task.manifest.entries.iter().any(|e| e.path.covers(&path))
     }
 
-    /// The task's paths as they are on disk now (git's view), which the commit must hold.
+    /// The task's paths as they are on disk now (git's view): at a Commit's start, the snapshot
+    /// its `action-start` journals; after its script, what the commit must hold (D117).
     pub(crate) fn commit_expect(&self, task: &Task) -> Result<Vec<PathBlob>> {
-        let paths = task_paths(task);
-        let mut present = Vec::new();
-        let mut expect = Vec::new();
-        for path in &paths {
-            let resolved = self.ws.resolve(path)?;
-            if resolved.exists() && !resolved.is_dir {
-                present.push(path);
-            }
-        }
-        let mut ids = self.ws.git().hash_paths(&present, true)?.into_iter();
-        for path in &paths {
-            let blob = if present.contains(&path) {
-                ids.next()
-            } else {
-                None
-            };
-            expect.push(PathBlob {
-                path: path.clone(),
-                blob,
-            });
-        }
-        Ok(expect)
+        Ok(disk_blobs(self.ws, &task_paths(task))?)
     }
 
     /// The task's paths that do not hold the blob the generated plan records (D104), before the
@@ -678,12 +658,42 @@ fn generated(task: &Task, index: usize) -> Vec<(RepoPath, Position)> {
     found
 }
 
+/// The blobs of `paths` on disk now (git's filtered ids, what staging stores), an absent path
+/// absent.
+pub(crate) fn disk_blobs(
+    ws: &Workspace,
+    paths: &[RepoPath],
+) -> std::result::Result<Vec<PathBlob>, WorkspaceError> {
+    let mut present = Vec::new();
+    for path in paths {
+        let resolved = ws.resolve(path)?;
+        if resolved.exists() && !resolved.is_dir {
+            present.push(path);
+        }
+    }
+    let mut ids = ws.git().hash_paths(&present, true)?.into_iter();
+    let mut blobs = Vec::new();
+    for path in paths {
+        let blob = if present.contains(&path) {
+            ids.next()
+        } else {
+            None
+        };
+        blobs.push(PathBlob {
+            path: path.clone(),
+            blob,
+        });
+    }
+    Ok(blobs)
+}
+
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or("")
 }
 
-/// Why a commit script did not commit what it should (D79): HEAD did not move, moved by other
-/// than one commit on `before`, or its tree does not hold `expect`. Reads git only.
+/// Why a commit script did not commit what it should (D79, D117): HEAD did not move, moved by
+/// other than one commit on `before`, or its tree does not hold `expect`, the task's paths as
+/// they are on disk after the script. Reads git only.
 pub(crate) fn commit_problem(
     ws: &Workspace,
     before: Option<&str>,
@@ -706,17 +716,32 @@ pub(crate) fn commit_problem(
     }
     let paths: Vec<&RepoPath> = expect.iter().map(|e| &e.path).collect();
     let held = git.tree_blobs(now, &paths)?;
-    let wrong: Vec<&str> = expect
+    let wrong: Vec<String> = expect
         .iter()
         .zip(&held)
         .filter(|(e, h)| e.blob != **h)
-        .map(|(e, _)| e.path.as_str())
+        .map(|(e, h)| {
+            format!(
+                "`{}` is {} in the commit and {} on disk",
+                e.path,
+                short(h.as_ref()),
+                short(e.blob.as_ref())
+            )
+        })
         .collect();
     if wrong.is_empty() {
         return Ok(None);
     }
     Ok(Some(format!(
-        "the commit does not hold the task's files as they were: {}",
-        wrong.join(", ")
+        "the commit does not hold the task's files as they are on disk: {}",
+        wrong.join("; ")
     )))
+}
+
+/// A blob id's first 10 hex digits, or `absent`.
+fn short(blob: Option<&BlobId>) -> String {
+    blob.map_or_else(
+        || "absent".to_owned(),
+        |b| b.to_string().chars().take(10).collect(),
+    )
 }

@@ -97,7 +97,13 @@ impl Runner<'_> {
                 .status(&format!("  L{line:<5} {}: running", describe(action)));
             let ran = self.block(script)?;
             let before = head.commit.as_deref();
-            let judged = self.judge(script, &ran, commit, before, &expect)?;
+            // D117: the commit must hold the task's paths as the script left them.
+            let after = if commit {
+                self.commit_expect(task)?
+            } else {
+                Vec::new()
+            };
+            let judged = self.judge(script, &ran, commit, before, &after)?;
             let outcome = match self.verdict(pos, script, &ran, judged)? {
                 Resolved::Outcome(outcome) => outcome,
                 Resolved::Retry => {
