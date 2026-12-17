@@ -234,10 +234,39 @@ failed run's folder for `--resume`; a folder that cannot be removed is a warning
   functions, 59 with effects, ...`, `Claude plugin files are up to date.`, `"schema": 1`,
   `71 passed`) and a literal `...` (three dots, not `…`). Suspects: the literal dots and the
   backticked fragments matched against the output. Fix both the cause and the journal: a failed
-  expectation records which one missed and why.
+  expectation records which one missed and why. **Cause found 2026-12-08** (P16 spec §2.2): not
+  the prose. The commit script generated a task path, and D79's start snapshot called the commit
+  that held it a mismatch. The `answer` record holds no reason.
 - **Retry re-runs a non-idempotent script.** Retrying a failed step re-runs the whole script; a
   script that ends in `git commit` then fails with nothing to commit. Partly an authoring fix:
   plans keep `git commit` in its own step, separate from verification, so retrying a verify step
   never re-commits (this lowers the priority). The runner question stays for any
   non-idempotent script: options include a warning before retrying a script that commits, or
   offering "mark done" next to retry.
+- **A script outside the repository cannot be classed (from DevReady 1.28.0's generate,
+  2026-12-08).** A cross-repo vendor step, `pwsh -NoProfile -File
+  <marketplace>/plugins/integrate/skills/integrate/kit/tools/Invoke-Kit.ps1 vendor -Project .
+  -Apply`, names its script by absolute path. A repo-file class needs a relative path without
+  `..` (`policy/repo.rs` `pwsh_form`, D101), so the replay classes the line destructive and the
+  derived step cannot run under `--auto read,build,modify`. There is also no way to mark a
+  derived step "do not replay". DevReady worked around it: Rens vendored by hand (DevReady
+  `5880a7f`) and the plan starts after that commit. Design first; a fix only if it is small.
+- **A gate line that crashes only under the replay (from DevReady 1.28.0's generate,
+  2026-12-08).** `pwsh -NoProfile -File claude-kit/tools/Invoke-Kit.ps1 audit -Project . -Run`,
+  the first gate line of D128-T3, exited 0xC0000005 twice at the same step under `generate`'s
+  unattended replay; started directly in the same worktree it passed (11 pass). Same step twice,
+  so not the failing RAM. Suspect a difference between the session's process start and a direct
+  start: null stdin, piped stdout and stderr, `CREATE_NO_WINDOW` (a hidden console of its own),
+  the job object, the inherited environment, the working folder. The audit's `-Run` starts a
+  third pwsh (C3: `dev/Build-ClaudePlugin.ps1 -Check`). **Investigated 2026-12-08: the failing
+  RAM, not planrun.** Two replays of the same tree passed. The event log puts both crashes
+  (pwsh JIT failure, .NET internal error 0x80131506) inside a period of machine-wide crashes
+  that ended in bugcheck 0x1A. Evidence: `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`
+  §2.1. To be removed when P16 lands.
+- **A failing gate's output is lost (from DevReady 1.28.0's generate, 2026-12-08).** In the
+  replay of D128-T4 the daemon suite failed once (exit 1). `generate` keeps only the summary
+  lines; the resume passed in the same worktree, and D114 then removed the run folder, so nobody
+  could name the failing case. `--keep-run` keeps the folder only until a successful resume.
+  Keep the full output of every failing gate line (and the log files the plan names, if that is
+  cheap) where it outlives the run folder, bounded in size, with a `kept: <path>` line in
+  `generate`'s summary. The retention rule is the spec's decision.
