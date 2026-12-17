@@ -227,8 +227,10 @@ failed run's folder for `--resume`; a folder that cannot be removed is a warning
 
 A mismatch records its reasons in the journal's `answer` record (D116). The commit check
 compares the commit with the disk after the commit script, so a commit block that generates a
-task path and commits it is made (D117, amends D79). Design:
-`docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
+task path and commits it is made (D117, amends D79). `generate` keeps the full output of the
+script that fails its run in the scratch's `kept/` (D118). The gate line that crashed only under
+the replay (DevReady 1.28.0) was closed without a change: it was the failing RAM (spec §2.1).
+Design: `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
 
 ## Backlog
 
@@ -245,23 +247,5 @@ task path and commits it is made (D117, amends D79). Design:
   `..` (`policy/repo.rs` `pwsh_form`, D101), so the replay classes the line destructive and the
   derived step cannot run under `--auto read,build,modify`. There is also no way to mark a
   derived step "do not replay". DevReady worked around it: Rens vendored by hand (DevReady
-  `5880a7f`) and the plan starts after that commit. Design first; a fix only if it is small.
-- **A gate line that crashes only under the replay (from DevReady 1.28.0's generate,
-  2026-12-08).** `pwsh -NoProfile -File claude-kit/tools/Invoke-Kit.ps1 audit -Project . -Run`,
-  the first gate line of D128-T3, exited 0xC0000005 twice at the same step under `generate`'s
-  unattended replay; started directly in the same worktree it passed (11 pass). Same step twice,
-  so not the failing RAM. Suspect a difference between the session's process start and a direct
-  start: null stdin, piped stdout and stderr, `CREATE_NO_WINDOW` (a hidden console of its own),
-  the job object, the inherited environment, the working folder. The audit's `-Run` starts a
-  third pwsh (C3: `dev/Build-ClaudePlugin.ps1 -Check`). **Investigated 2026-12-08: the failing
-  RAM, not planrun.** Two replays of the same tree passed. The event log puts both crashes
-  (pwsh JIT failure, .NET internal error 0x80131506) inside a period of machine-wide crashes
-  that ended in bugcheck 0x1A. Evidence: `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`
-  §2.1. To be removed when P16 lands.
-- **A failing gate's output is lost (from DevReady 1.28.0's generate, 2026-12-08).** In the
-  replay of D128-T4 the daemon suite failed once (exit 1). `generate` keeps only the summary
-  lines; the resume passed in the same worktree, and D114 then removed the run folder, so nobody
-  could name the failing case. `--keep-run` keeps the folder only until a successful resume.
-  Keep the full output of every failing gate line (and the log files the plan names, if that is
-  cheap) where it outlives the run folder, bounded in size, with a `kept: <path>` line in
-  `generate`'s summary. The retention rule is the spec's decision.
+  `5880a7f`) and the plan starts after that commit. Design: P16 spec §6 (option 2, `replay =
+  false` for a derived step, when a second case appears).

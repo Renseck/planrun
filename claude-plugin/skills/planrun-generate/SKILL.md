@@ -28,6 +28,8 @@ tree gets one file: the plan. The commands and their agent modes are in the plan
    `planrun generate <base>..HEAD --scratch <plan stem> -o <plan path> --json`.
    After a review fix: the same with `--since <plan path>`. After a crash, or a failed run
    generated with `--keep-run`: `--resume`. The run folder goes when the run ends (D114).
+   A failed run prints `planrun: kept <path>` (JSON: `kept`): the failing script's full output.
+   Read it before you fix, rerun or resume (D118).
 6. **Check and stop**: `planrun check <plan path>` must pass. Hand over the plan path, its line
    count and the verdict; Rens reviews and executes it.
 

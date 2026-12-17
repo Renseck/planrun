@@ -1,6 +1,7 @@
 //! `planrun generate` end to end (D105): a scratch, two task commits, the prose file; the plan
-//! it writes runs unattended to the same blobs; `--resume` goes on after a stop; a `--no-replay`
-//! draft fails `check`. Skipped without pwsh, unless `PLANRUN_REQUIRE_SHELLS` is set (D63).
+//! it writes runs unattended to the same blobs; `--resume` goes on after a stop; a failing
+//! script's output is kept in the scratch (D118); a `--no-replay` draft fails `check`. Skipped
+//! without pwsh, unless `PLANRUN_REQUIRE_SHELLS` is set (D63).
 
 #[path = "../../../tests/support/fixture.rs"]
 mod fixture;
@@ -165,6 +166,11 @@ fn a_generated_plan_runs_unattended_to_the_verified_blobs() {
         Some(0),
         "D114: the run folder is removed"
     );
+    assert!(
+        kept(&f.scratch_area()).is_empty(),
+        "D118: a passing run keeps nothing"
+    );
+    assert!(!out.contains("\"kept\""), "{out}");
     assert_eq!(
         worktrees(&f, &clone),
         1,
@@ -268,14 +274,33 @@ fn resume_goes_on_after_a_stop() {
     assert!(out.contains("the run stopped"), "{out}");
     assert!(out.contains("removed the run folder"), "{out}");
     assert_eq!(runs(&f.scratch_area()), Some(0), "{out}");
+    // D118: the failing gate's full output is kept beside the clone, and named.
+    let first = kept(&f.scratch_area());
+    let [file] = &first[..] else {
+        panic!("{first:?}\n{out}");
+    };
+    assert!(
+        out.contains(&format!("planrun: kept {}", file.display())),
+        "{out}"
+    );
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.starts_with("planrun "), "{text}");
+    assert!(text.contains(&format!(", scratch {STEM}, run ")), "{text}");
+    assert!(text.contains("\ntask P1-T2, step "), "{text}");
+    assert!(text.contains("\n---\ngate exit code: 1\n"), "{text}");
     let (code, out) = planrun(&f, f.path(), &[&args[..], &["--resume"]].concat());
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("--keep-run"), "{out}");
     // With --keep-run it stays for --resume, which removes it once the run passed.
-    let keep = [&args[..], &["--keep-run"]].concat();
+    let keep = [&args[..], &["--keep-run", "--json"]].concat();
     let (code, out) = planrun(&f, f.path(), &keep);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("kept the run folder"), "{out}");
+    let both = kept(&f.scratch_area());
+    assert_eq!(both.len(), 2, "{both:?}");
+    let json =
+        serde_json::to_string(&both[1].display().to_string()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.contains(&format!("\"kept\":[{json}]")), "{out}");
     assert_eq!(runs(&f.scratch_area()), Some(1), "{out}");
     assert!(!f.path().join(&plan).exists());
     std::fs::remove_file(&flag).unwrap_or_else(|e| panic!("{e}"));
@@ -284,6 +309,20 @@ fn resume_goes_on_after_a_stop() {
     let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
     assert!(text.contains(" verified=yes "), "{text}");
     assert_eq!(runs(&f.scratch_area()), Some(0), "{out}");
+    // D118: a passing resume removes no kept file, and keeps none of its own.
+    assert_eq!(kept(&f.scratch_area()), both, "{out}");
+    assert!(!out.contains("planrun: kept "), "{out}");
+}
+
+/// The files in the scratch's `kept/`, by name (D118).
+fn kept(area: &Path) -> Vec<PathBuf> {
+    let dir = area.join(format!("repo-{STEM}")).join("kept");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    files.sort();
+    files
 }
 
 /// How many run folders the fixture's scratch for [`STEM`] holds under `r/` (D113, D114);

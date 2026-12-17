@@ -41,6 +41,7 @@ use sha2::{Digest, Sha256};
 use crate::GenerateError;
 use crate::build::{self, Built, BuiltTask, Inputs};
 use crate::history;
+use crate::kept::{self, Failure};
 use crate::limit;
 use crate::prose::{self, Prose};
 use crate::since;
@@ -84,11 +85,36 @@ fn stem(output: &Path) -> String {
         .map_or_else(|| "plan".to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
+/// What [`generate`] came to: the verdict or why not, and the files that keep a failing
+/// script's full output (D118).
+#[derive(Debug)]
+pub struct Generated {
+    /// The verdict, or why no plan was written.
+    pub result: Result<Verdict, GenerateError>,
+    /// The kept files, in the order they were written.
+    pub kept: Vec<PathBuf>,
+}
+
 /// Writes the plan for `request`, or says why not. `status` gets progress lines. The run folder
 /// goes when the run ends, whatever the verdict, unless the run failed and `keep_run` asks to
-/// keep it; a folder that cannot be removed is a warning, never the run's failure (D114).
-pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Result<Verdict, GenerateError> {
-    let result = generate_once(request, status);
+/// keep it; a folder that cannot be removed is a warning, never the run's failure (D114). A
+/// script that fails the run leaves its full output in the scratch's `kept/` (D118).
+pub fn generate(request: &Request, status: &mut dyn FnMut(&str)) -> Generated {
+    let mut kept = Vec::new();
+    let result = generate_once(request, status, &mut kept);
+    let mut result = cleanup(request, result, status);
+    if let Ok(verdict) = &mut result {
+        verdict.kept = kept.iter().map(|p| p.display().to_string()).collect();
+    }
+    Generated { result, kept }
+}
+
+/// Removes the run folder after the run, or keeps a failed run's (D114).
+fn cleanup(
+    request: &Request,
+    result: Result<Verdict, GenerateError>,
+    status: &mut dyn FnMut(&str),
+) -> Result<Verdict, GenerateError> {
     let run_dir = request.scratch.run_dir(&stem(&request.output));
     if !run_dir.exists() {
         return result;
@@ -137,6 +163,7 @@ pub fn remove_run(
 fn generate_once(
     request: &Request,
     status: &mut dyn FnMut(&str),
+    kept: &mut Vec<PathBuf>,
 ) -> Result<Verdict, GenerateError> {
     let clone = request.scratch.clone_dir();
     let git = Git::new(&clone, request.env.clone());
@@ -228,6 +255,22 @@ fn generate_once(
             ));
         }
         let from = (reused > 0).then_some(reused);
+        let line = format!(
+            "planrun {} generate {}..{}, scratch {}, run {}",
+            env!("CARGO_PKG_VERSION"),
+            short(&base),
+            short(&head),
+            request.scratch.info.plan,
+            run_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        );
+        let keep = Keep {
+            dir: request.scratch.kept_dir(),
+            line,
+            kept,
+        };
         run(
             request,
             &draft,
@@ -235,6 +278,7 @@ fn generate_once(
             &worktree,
             &built,
             from,
+            keep,
             status,
         )?
     };
@@ -347,6 +391,7 @@ fn verdict(
             })
             .collect(),
         error: None,
+        kept: Vec::new(),
     }
 }
 
@@ -434,6 +479,21 @@ struct Ran {
 struct Capture {
     current: Option<(String, usize, usize)>,
     outputs: HashMap<(String, usize, usize), Vec<String>>,
+    /// The current script's output, both streams, for a kept file (D118).
+    lines: Vec<OutLine>,
+}
+
+/// Where a failing script's output goes (D118): the scratch's `kept/`, the header's first
+/// line, and the list of files written.
+struct Keep<'k> {
+    dir: PathBuf,
+    line: String,
+    kept: &'k mut Vec<PathBuf>,
+}
+
+/// A commit id's first 10 hex digits.
+fn short(id: &str) -> &str {
+    id.get(..10).unwrap_or(id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -444,6 +504,7 @@ fn run(
     worktree: &Path,
     built: &Built,
     from: Option<usize>,
+    keep: Keep<'_>,
     status: &mut dyn FnMut(&str),
 ) -> Result<Ran, GenerateError> {
     let ws =
@@ -472,6 +533,7 @@ fn run(
             let key = (at.task.clone(), at.step, at.action);
             c.current = matches!(kind.as_str(), "script" | "commit").then(|| key.clone());
             c.outputs.insert(key, Vec::new());
+            c.lines.clear();
         }
     }));
     let session = session(ws.root(), &request.env);
@@ -495,13 +557,15 @@ fn run(
         devready: devready.clone(),
         repo: repo.clone(),
     };
-    let mut ui = GenerateUi::new(plan, built, Arc::clone(&capture), status);
+    let Keep { dir, line, kept } = keep;
+    let mut ui = GenerateUi::new(plan, built, Arc::clone(&capture), status, dir, line);
     let mut runner = Runner::new(plan, &ws, &mut journal, &mut ui, config);
     let finished = match &analysis {
         Some(a) => runner.resume(a),
         None => runner.run(),
-    }
-    .map_err(|e| run_error(e.to_string()))?;
+    };
+    kept.append(&mut ui.kept);
+    let finished = finished.map_err(|e| run_error(e.to_string()))?;
     if finished.end != End::Completed {
         let why = ui
             .stop
@@ -541,6 +605,9 @@ struct GenerateUi<'a> {
     stop: Option<String>,
     skipped: Vec<String>,
     acknowledged: Vec<String>,
+    kept_dir: PathBuf,
+    kept_line: String,
+    kept: Vec<PathBuf>,
 }
 
 impl<'a> GenerateUi<'a> {
@@ -549,6 +616,8 @@ impl<'a> GenerateUi<'a> {
         built: &Built,
         capture: Arc<Mutex<Capture>>,
         status: &'a mut dyn FnMut(&str),
+        kept_dir: PathBuf,
+        kept_line: String,
     ) -> Self {
         let mut skips = HashSet::new();
         let mut skip_tasks = HashSet::new();
@@ -570,12 +639,81 @@ impl<'a> GenerateUi<'a> {
             stop: None,
             skipped: Vec::new(),
             acknowledged: Vec::new(),
+            kept_dir,
+            kept_line,
+            kept: Vec::new(),
         }
     }
 
-    fn stop(&mut self, why: String) -> Reply {
+    /// Stops the run at `question`; the script it is about, if its output is current, leaves
+    /// that output in `kept/` (D118).
+    fn stop(&mut self, question: &Question, why: String) -> Reply {
+        self.keep(question);
         self.stop = Some(why.clone());
         Reply::Stop(why)
+    }
+
+    fn keep(&mut self, question: &Question) {
+        let Some(p) = question.at else {
+            return;
+        };
+        let Some(id) = self.ids.get(p.task).cloned() else {
+            return;
+        };
+        let Ok((current, lines)) = self
+            .capture
+            .lock()
+            .map(|c| (c.current.clone(), c.lines.clone()))
+        else {
+            return;
+        };
+        if current != Some((id.clone(), p.step, p.action)) {
+            return;
+        }
+        let (status, why, lines) = match &question.kind {
+            QuestionKind::Mismatch { status, output, .. } => {
+                (format!("{status:?}"), question.kind.why(), output.clone())
+            }
+            kind => (
+                format!("the run stopped at a `{}` question", kind.name()),
+                question.text.clone(),
+                lines,
+            ),
+        };
+        let command = self
+            .plan
+            .tasks
+            .get(p.task)
+            .and_then(|t| t.steps.get(p.step))
+            .and_then(|s| s.actions.get(p.action))
+            .and_then(|a| match &a.kind {
+                ActionKind::RunScript(s) | ActionKind::Commit(s) => {
+                    self.plan.source.resolve(&s.body).lines().next()
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+            .to_owned();
+        let failure = Failure {
+            run: self.kept_line.clone(),
+            task: id,
+            step: p.step + 1,
+            action: p.action + 1,
+            command,
+            status,
+            why,
+        };
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        let name = kept::file_name(ms, &failure);
+        match kept::write(&self.kept_dir, &name, &kept::text(&failure, &lines)) {
+            Ok(path) => self.kept.push(path),
+            Err(e) => (self.status)(&format!(
+                "planrun: warning: the failing output was not kept in {} ({e})",
+                self.kept_dir.display()
+            )),
+        }
     }
 
     fn at(&self, at: Option<Position>) -> String {
@@ -617,6 +755,7 @@ impl Ui for GenerateUi<'_> {
             && let Some(key) = c.current.clone()
         {
             c.outputs.entry(key).or_default().push(line.text.clone());
+            c.lines.push(line.clone());
         }
     }
 
@@ -661,9 +800,9 @@ impl Ui for GenerateUi<'_> {
                         return Reply::Choice(choice);
                     }
                 }
-                self.stop(format!("{where_}: {}", question.text.join(" ")))
+                self.stop(question, format!("{where_}: {}", question.text.join(" ")))
             }
-            _ => self.stop(format!("{where_}: {}", question.text.join(" | "))),
+            _ => self.stop(question, format!("{where_}: {}", question.text.join(" | "))),
         }
     }
 

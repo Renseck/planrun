@@ -22,6 +22,9 @@ pub struct Verdict {
     pub tasks: Vec<TaskVerdict>,
     /// Why no plan was written.
     pub error: Option<ErrorVerdict>,
+    /// The files that keep a failing script's full output (D118); absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 /// One task.
@@ -61,6 +64,7 @@ impl Verdict {
                 code: code.to_owned(),
                 message,
             }),
+            kept: Vec::new(),
         }
     }
 

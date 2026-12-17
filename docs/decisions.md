@@ -1980,3 +1980,34 @@ ended** (absent paths absent). D79 compared it with the disk when the Commit sta
   they are on disk now. Before, it used the `action-start` snapshot, the same defect; the P16
   spec said resume already read the disk, which the code did not. `head_verdict` now returns a
   `WorkspaceError`, since it reads the disk.
+
+## D118 `generate` keeps a failing script's output
+
+`generate` keeps only each script's summary lines, and D114 removes the run folder when the run
+ends, so a failure's output was lost; after a failure and a passing `--resume`, nobody could name
+the failing case (DevReady 1.28.0's daemon suite, P16 spec §5).
+
+- **What is kept:** the full output of the script that ends the replay as a failure: the one a
+  `mismatch` question is about (an exit, a missing summary line, a commit that does not hold the
+  task's files, a session that died), or the script whose output is current when the run stops
+  at any other question about it (a confirmation). Passing scripts keep only their summary lines.
+- **Where:** `<scratch>/kept/`, beside `clone/` and `r/`; it outlives the run folder. Nothing
+  goes into the repository (hard rule 6: the scratch area is planrun's own).
+- **The file:** `<yyyyMMdd-HHmmss>-<task id>-s<step>-a<action>.log` (UTC, step and action from
+  1), UTF-8, LF: a header (planrun's version, the range, the scratch, the run's key; the task,
+  step and action with the command's first line; `status:`; a `why:` line per reason, the text
+  of D116), `---`, then every output line, stderr lines prefixed `! `.
+- **Bounds:** at most 1 MiB of output per file: past it, the first 64 KiB, a line
+  `… <n> lines left out …`, then the last 960 KiB, cut at line boundaries (the tail is where a
+  test summary is). At most 20 files per scratch: a new file past that removes the oldest by name
+  first.
+- **Retention:** kept output lives as long as its scratch, until `planrun scratch prune`
+  removes the scratch. A later `generate` never removes it, a passing `--resume` included. Only
+  the 20-file cap removes files.
+- **Summary:** for each file written, `planrun: kept <path>` after the error line (on stdout,
+  after the error, so the two stay in order), and the JSON verdict's `kept: [path, …]`, left out
+  when empty. The verdict's schema stays 1: the field is additive. `run::generate` returns the
+  kept paths beside its result (`Generated`).
+- **Not kept:** log files the plan names. A suite that prints its failing case to stdout is in
+  the kept file; copying logs needs a prose field and a size rule of its own. Revisit if a kept
+  file ever lacks the answer.

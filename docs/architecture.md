@@ -573,7 +573,9 @@ scratch clone (D107) and the prose file beside it, then proves it:
 At execution, the commit gate compares the task's paths with the recorded blob ids before the
 commit (D104). `--since` reuses unchanged leading tasks by fingerprint; `--resume` continues an
 interrupted run (a crash, or a failed run kept with `--keep-run`); the run folder goes when the
-run ends (D114); `--no-replay` writes a draft that `check` refuses without `--draft`.
+run ends (D114); the script that fails the run leaves its full output in `<scratch>/kept/`,
+which outlives the run folder (D118); `--no-replay` writes a draft that `check` refuses without
+`--draft`.
 
 ## 10. The Claude Code plugin (planrun-claude, D109–D112)
 

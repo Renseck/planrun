@@ -21,6 +21,8 @@ pub const PROSE: &str = "prose.toml";
 pub const CLONE: &str = "clone";
 /// `planrun generate`'s runs, inside the folder beside the clone (D113).
 pub const RUNS: &str = "r";
+/// The folder of failing scripts' output beside the clone (D118).
+pub const KEPT: &str = "kept";
 
 /// Why a scratch could not be made, read or removed.
 #[derive(Debug, thiserror::Error)]
@@ -109,6 +111,13 @@ impl Scratch {
     /// clone, the first four bytes of the stem's SHA-256, so the run's worktree path stays short.
     pub fn run_dir(&self, stem: &str) -> PathBuf {
         self.dir.join(RUNS).join(run_key(stem))
+    }
+
+    /// The folder where `planrun generate` keeps a failing script's full output (D118):
+    /// `kept/` beside the clone. It outlives the run folder; `scratch prune` removes it with the
+    /// scratch.
+    pub fn kept_dir(&self) -> PathBuf {
+        self.dir.join(KEPT)
     }
 }
 

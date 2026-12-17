@@ -56,10 +56,18 @@ pub fn generate(args: &Args, out: &mut String) -> u8 {
         keep_run: args.keep_run,
         env: Vec::new(),
     };
-    let result = run::generate(&request, &mut |line| eprintln!("{line}"));
-    let (verdict, code) = match result {
+    let generated = run::generate(&request, &mut |line| eprintln!("{line}"));
+    let (verdict, code) = match generated.result {
         Ok(verdict) => (verdict, OK),
-        Err(e) => (Verdict::failed(e.code(), e.to_string()), PLAN_ERRORS),
+        Err(e) => {
+            let mut verdict = Verdict::failed(e.code(), e.to_string());
+            verdict.kept = generated
+                .kept
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect();
+            (verdict, PLAN_ERRORS)
+        }
     };
     if args.json {
         out.push_str(&verdict.json());
@@ -67,7 +75,12 @@ pub fn generate(args: &Args, out: &mut String) -> u8 {
         return code;
     }
     match (&verdict.error, &verdict.plan) {
-        (Some(e), _) => out.push_str(&format!("planrun: error[{}]: {}\n", e.code, e.message)),
+        (Some(e), _) => {
+            out.push_str(&format!("planrun: error[{}]: {}\n", e.code, e.message));
+            for path in &verdict.kept {
+                out.push_str(&format!("planrun: kept {path}\n"));
+            }
+        }
         (None, Some(plan)) => out.push_str(&format!(
             "planrun: {plan}: {} tasks, {}\n",
             verdict.tasks.len(),
