@@ -7,6 +7,7 @@
 //! - [`prose`]: the prose file, everything git cannot know.
 //! - [`history`]: the commits of `<base>..<head>`, one per task.
 //! - [`build`]: commits and prose to the draft [`planrun_parse::write::WritePlan`].
+//! - [`encode`]: planrun's derived step for a file plan text cannot carry (D123).
 //! - [`limit`]: Windows' path limit, checked before the run's worktree is made (D113).
 //! - [`preflight`]: the commands the run would stop on, found before it (D119).
 //! - [`run`]: the one run, the recording, the final plan and its checks.
@@ -18,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 pub mod build;
+pub mod encode;
 pub mod error;
 pub mod history;
 pub mod kept;

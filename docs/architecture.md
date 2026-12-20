@@ -555,8 +555,10 @@ scratch clone (D107) and the prose file beside it, then proves it:
 
 1. `build`: the commits (one per task, `<phase>-T<n>: <title>`) and `prose.toml` give a draft
    `WritePlan` (planrun-parse `write/`): Files with no blob ids, file blocks by the 220-line
-   threshold, derived commands, the verify and commit steps, expectations without lines, a
-   marker with `verified=no`.
+   threshold, derived commands (the prose's, and planrun's own for files with control
+   characters or binary content, `encode`, D123), the verify and commit steps, expectations
+   without lines, a marker with `verified=no`. Files over 1 MiB are refused, all at once
+   (D120).
 2. `write::assay` writes it into the run folder `<scratch>/r/<8 hex>/<stem>.md`, beside the
    clone (D113); its parse must
    give the same `WritePlan` back (`from_ir`).

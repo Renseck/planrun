@@ -816,6 +816,8 @@ runs (a skipped Gate would leave `$gate` unset for the commit); a Commit is neve
 
 ## D68 The command classifier is a built-in allowlist
 
+Amended by D123 (one pure static method, `[Convert]::FromBase64String`).
+
 Amends D13; corrects architecture.md §6.5. In the spirit of D31: the classes are built in, no
 format spec, `[checks]` entry or flag changes a class, and a runner has one classifier, not one
 per format. The tables are Rust constants in `crates/planrun-exec/src/policy/heads.rs`; no
@@ -1736,8 +1738,8 @@ in this order. Ids are 40 lowercase hex (planrun's git layer reads SHA-1 reposit
 
 ## D105 `planrun generate`
 
-Amended by D120 (content: every refusal at once, every control character) and D122 (reuse
-from the scratch's ledger).
+Amended by D120 (content: every refusal at once, every control character), D122 (reuse
+from the scratch's ledger) and D123 (planrun derives what plan text cannot carry).
 
 Design: `docs/superpowers/specs/2026-12-05-generate-design.md`; the proposal it implements:
 `docs/superpowers/specs/2026-12-05-pack-proposal.md`.
@@ -2098,3 +2100,32 @@ to P1-T29 four times though they never changed.
   and `, from <task>` when the run starts after reused tasks. Build output is never reused
   across runs except by `--resume`, which continues the same run: after a corrupt build cache,
   generate without `--resume`.
+
+## D123 planrun derives what plan text cannot carry
+
+Amends D105 (content), D120 and D68. P17 spec §7. ordo's PTY captures (CR and ESC) needed
+hand-written derived steps, and the first form, `[IO.File]::WriteAllBytes` with a base64 decode,
+classed Destructive and stopped the run.
+
+- **When.** A file of a task's commit that holds control characters or is not UTF-8, and that
+  no prose `derived` entry produces, gets a derived step `build` writes itself, in the task's
+  "derived changes" step after the prose's, as a `Generated` entry. No new action kind. A prose
+  entry for the path still wins. A file over 1 MiB stays refused (D120).
+- **The text form** (UTF-8 with control characters): the content in a single-quoted here-string,
+  each control character as a marker, `<CR>`, `<ESC>`, `<NUL>`, else `<U+XXXX>`; then
+  `($t -replace "`r", '')` (a plan checked out with CRLF puts CR into the here-string), one
+  `.Replace` per marker, `+ "`n"` when the file ends in LF, `Set-Content -NoNewline -Encoding
+  utf8NoBOM`.
+- **The bytes form** (not UTF-8, or content that holds a marker's text, or a line starting with
+  `'@`): base64 lines of 76 in a here-string, `-replace '\s', ''`, `Set-Content -AsByteStream
+  -Value ([Convert]::FromBase64String($b))`.
+- **Both** make the file's folder (`mkdir -Force (Split-Path -Parent $p)`) when it is not the
+  root, and end in a SHA-256 check of the written file against the blob that `throw`s with the
+  path. The task's commit gate checks the blob afterwards, as for any file. A file with CR in a
+  repository with `core.autocrlf=true` needs `-text` in `.gitattributes`, as the commit itself
+  did; the blob check refuses it otherwise.
+- **The classifier (amends D68):** `PURE_STATIC` holds exact (type, method) pairs, lowercase:
+  `convert::frombase64string` and `system.convert::frombase64string`. Such a call adds no class;
+  its arguments are still walked. No other `[Convert]` method and no other type changes. Both
+  forms class as Modify, part by part, with no template match.
+- **No dependency:** the base64 encoder is a few lines of std (D9).

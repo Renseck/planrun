@@ -23,6 +23,13 @@ const PURE_TYPES: &[&str] = &[
     "system.text.regularexpressions.regex",
 ];
 
+/// Static methods that are pure, by (type, method), lowercase: exactly these, never their
+/// types' other methods (D123: planrun's derived step decodes base64).
+#[rustfmt::skip]
+const PURE_STATIC: &[(&str, &str)] = &[
+    ("convert", "frombase64string"), ("system.convert", "frombase64string"),
+];
+
 /// Instance methods that are pure string methods (lowercase).
 #[rustfmt::skip]
 const PURE_METHODS: &[&str] = &[
@@ -453,7 +460,10 @@ impl Parser<'_> {
             return Ok(());
         }
         let name = name.trim().to_ascii_lowercase();
-        if !PURE_TYPES.contains(&name.as_str()) {
+        let method = member.to_ascii_lowercase();
+        if !PURE_TYPES.contains(&name.as_str())
+            && !PURE_STATIC.contains(&(name.as_str(), method.as_str()))
+        {
             let reason = format!("a static call [{name}]::{member}(");
             self.acc.add(PolicyClass::Destructive, Some(reason));
         }

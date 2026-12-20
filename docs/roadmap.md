@@ -239,7 +239,8 @@ before the run, all of them in one error (D119). Every file plan text cannot car
 at once, and every control character counts, not only CR (D120). `--scratch` resolves from
 the origin, the scratch clone or anywhere else (D121). Tasks that passed in an earlier run of
 the scratch are reused from its ledger, so a fix after a failed run replays only from the
-failing task; `--fresh` turns it off (D122).
+failing task; `--fresh` turns it off (D122). A file with control characters or binary content
+is a derived step planrun writes and checks by SHA-256 (D123).
 Design: `docs/superpowers/specs/2026-12-20-p17-generate-retries-design.md`.
 
 ## Backlog

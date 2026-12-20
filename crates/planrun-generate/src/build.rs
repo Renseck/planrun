@@ -10,6 +10,7 @@ use planrun_model::{ChangeKind, GeneratedMarker, ObjectId, PathPattern, RepoPath
 use planrun_parse::write::{Block, WriteEntry, WriteExpect, WritePlan, WriteStep, WriteTask};
 use regex::Regex;
 
+use crate::encode;
 use crate::history::{self, Commit, Status};
 use crate::prose::{Prose, ProseTask};
 use crate::{ContentRefusal, GenerateError};
@@ -375,10 +376,20 @@ fn files(
     let mut entries = Vec::new();
     let mut derived = Vec::new();
     let mut blocks = Vec::new();
+    let mut encoded = Vec::new();
     for change in &commit.changes {
         let path = &change.path;
         let produced = is_derived(path) && change.status != Status::Deleted;
-        let kind = match (change.status, produced) {
+        let bytes = if produced || change.status == Status::Deleted {
+            None
+        } else {
+            Some(history::blob(inputs.git, &commit.id, path)?)
+        };
+        let own = bytes
+            .as_deref()
+            .filter(|b| b.len() <= MAX_BYTES && unwritable(b).is_some())
+            .map(|b| encode::derived(path, b));
+        let kind = match (change.status, produced || own.is_some()) {
             (_, true) => ChangeKind::Generated,
             (Status::Added, _) => ChangeKind::Create,
             (Status::Modified, _) => ChangeKind::Modify,
@@ -393,7 +404,12 @@ fn files(
             derived.push(path.clone());
             continue;
         }
-        match file_block(inputs.git, commit, entry, change.status, path)? {
+        if let Some(own) = own {
+            derived.push(path.clone());
+            encoded.push(own);
+            continue;
+        }
+        match file_block(inputs.git, commit, entry, change.status, path, bytes)? {
             Ok(block) => blocks.push(block),
             Err(why) => refusals.push(ContentRefusal {
                 task: commit.task.clone(),
@@ -409,11 +425,15 @@ fn files(
             blocks,
         });
     }
-    if !entry.derived.is_empty() {
+    if !entry.derived.is_empty() || !encoded.is_empty() {
         let mut blocks = Vec::new();
         for d in &entry.derived {
             blocks.push(Block::Note("Derived change:".to_owned()));
             blocks.push(script(&with_import(&d.run, inputs.effects)));
+        }
+        for d in encoded {
+            blocks.push(Block::Note(d.note));
+            blocks.push(script(&d.script));
         }
         steps.push(WriteStep {
             title: "derived changes".to_owned(),
@@ -444,7 +464,9 @@ pub fn control_name(c: char) -> String {
 /// or control characters, named in the order they first occur.
 pub fn unwritable(bytes: &[u8]) -> Option<String> {
     if bytes.len() > MAX_BYTES {
-        return Some("larger than 1 MiB: make it a derived change".to_owned());
+        return Some(
+            "larger than 1 MiB: make it a derived change (a prose `derived` entry)".to_owned(),
+        );
     }
     let Ok(text) = std::str::from_utf8(bytes) else {
         return Some("not UTF-8 text (binary): make it a derived change".to_owned());
@@ -465,20 +487,22 @@ pub fn unwritable(bytes: &[u8]) -> Option<String> {
     ))
 }
 
-/// The block that writes `path`, or why plan text cannot carry it (D120).
+/// The block that writes `path` (its blob `bytes`, `None` for a deleted file), or why plan
+/// text cannot carry it (D120); planrun derives a file with control characters or that is not
+/// UTF-8 before this (D123), so the reason left is the size.
 fn file_block(
     git: &Git,
     commit: &Commit,
     entry: &ProseTask,
     status: Status,
     path: &str,
+    bytes: Option<Vec<u8>>,
 ) -> Result<Result<Block, String>, GenerateError> {
-    if status == Status::Deleted {
+    let Some(bytes) = bytes.filter(|_| status != Status::Deleted) else {
         return Ok(Ok(Block::Delete {
             path: path.to_owned(),
         }));
-    }
-    let bytes = history::blob(git, &commit.id, path)?;
+    };
     if let Some(why) = unwritable(&bytes) {
         return Ok(Err(why));
     }

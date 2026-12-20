@@ -362,10 +362,13 @@ fn every_file_plan_text_cannot_carry_is_refused_at_once() {
     }
     let f = Fixture::greeter(false);
     let (clone, base) = scratch(&f, GATE);
+    // D123: control characters and binary content are planrun's derived steps; what is left
+    // to refuse is size.
+    let big = vec![b'a'; (1 << 20) + 1];
     let files: [(&str, &[u8]); 4] = [
-        ("bin.dat", &[0xff, 0xfe, 0x00]),
+        ("big.bin", &big),
         ("crlf.txt", b"one\r\ntwo\r\n"),
-        ("esc.txt", b"\x1b[0;32mok\x1b[0m\n"),
+        ("huge.txt", &big),
         ("tab.txt", b"a\tb\n"),
     ];
     for (name, bytes) in files {
@@ -388,18 +391,20 @@ fn every_file_plan_text_cannot_carry_is_refused_at_once() {
     );
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("error[unwritable-content]: 3 files cannot be written"),
+        out.contains("error[unwritable-content]: 2 files cannot be written"),
         "{out}"
     );
     let at = |needle: &str| {
         out.find(needle)
             .unwrap_or_else(|| panic!("{needle}: {out}"))
     };
-    let bin = at("P1-T3 bin.dat: not UTF-8");
-    let crlf = at("P1-T3 crlf.txt: control characters (CR)");
-    let esc = at("P1-T3 esc.txt: control characters (ESC)");
-    assert!(bin < crlf && crlf < esc, "{out}");
-    assert!(!out.contains("tab.txt"), "{out}");
+    let bin = at("P1-T3 big.bin: larger than 1 MiB");
+    let huge = at("P1-T3 huge.txt: larger than 1 MiB");
+    assert!(bin < huge, "{out}");
+    assert!(
+        !out.contains("tab.txt") && !out.contains("crlf.txt"),
+        "{out}"
+    );
     assert_eq!(runs(&f.scratch_area()), None, "{out}");
 }
 
@@ -577,6 +582,74 @@ fn a_task_that_failed_is_not_reused() {
     let (code, out) = planrun(&f, f.path(), &args);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"reused\":0,\"devready\""), "{out}");
+}
+
+#[test]
+fn control_characters_and_binary_files_are_planruns_derived_steps() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let files: [(&str, &[u8]); 3] = [
+        (
+            "fixtures/run-tty.txt",
+            b"PLAY ***\r\n\x1b[0;32mok\x1b[0m\r\n",
+        ),
+        (
+            "fixtures/logo.bin",
+            &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff],
+        ),
+        ("fixtures/plain.txt", b"plain\n"),
+    ];
+    std::fs::create_dir_all(clone.join("fixtures")).unwrap_or_else(|e| panic!("{e}"));
+    for (name, bytes) in files {
+        std::fs::write(clone.join(name), bytes).unwrap_or_else(|e| panic!("{e}"));
+    }
+    std::fs::write(clone.join(".gitattributes"), "fixtures/** -text\n")
+        .unwrap_or_else(|e| panic!("{e}"));
+    git(&f, &clone, &["add", "-A"]);
+    git(&f, &clone, &["commit", "-q", "-m", "P1-T3: fixtures"]);
+    let prose_path = clone.with_file_name("prose.toml");
+    let prose = std::fs::read_to_string(&prose_path).unwrap_or_else(|e| panic!("{e}"));
+    let prose = format!(
+        "{prose}\n[tasks.\"P1-T3\"]\ngoal = \"Fixtures.\"\ncommands = [[\"Gate\", {GATE:?}]]\n"
+    );
+    std::fs::write(&prose_path, prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan],
+    );
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains(" verified=yes "), "{text}");
+    assert!(
+        text.contains("- Generated `fixtures/run-tty.txt` (blob `"),
+        "{text}"
+    );
+    assert!(
+        text.contains("- Generated `fixtures/logo.bin` (blob `"),
+        "{text}"
+    );
+    assert!(
+        text.contains("holds control characters (CR, ESC)"),
+        "{text}"
+    );
+    assert!(text.contains("PLAY ***<CR>"), "{text}");
+    assert!(text.contains("is binary (9 bytes)"), "{text}");
+    assert!(!text.contains('\r') && !text.contains('\u{1b}'));
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun(&f, f.path(), &["run", &plan, "--auto", "read,build,modify"]);
+    assert_eq!(code, 0, "{out}");
+    let got =
+        std::fs::read(f.path().join("fixtures/run-tty.txt")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(got, files[0].1);
+    let got = std::fs::read(f.path().join("fixtures/logo.bin")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(got, files[1].1);
 }
 
 /// The files in the scratch's `kept/`, by name (D118).

@@ -23,7 +23,9 @@ tree gets one file: the plan. The commands and their agent modes are in the plan
    merge or a loose fix commit.
 4. **Write `prose.toml`** beside the clone: title, goal, intro, stated decisions, and per task its
    goal, notes and commands. Each task's last command sets `$gate = $LASTEXITCODE`. The schema is
-   `crates/planrun-generate/src/prose.rs` in planrun's repository (D105).
+   `crates/planrun-generate/src/prose.rs` in planrun's repository (D105). A file with control
+   characters (CR, ESC) or binary content needs no `derived` entry: planrun writes its step and
+   checks its SHA-256 (D123). Only a file over 1 MiB needs one.
 5. **Generate**, in Rens' repository (`--scratch` also resolves from the clone, D121):
    `planrun generate <base>..HEAD --scratch <plan stem> -o <plan path> --json`.
    After a failed run, fix and run the same command again: the scratch's ledger reuses the
