@@ -2011,3 +2011,19 @@ the failing case (DevReady 1.28.0's daemon suite, P16 spec §5).
 - **Not kept:** log files the plan names. A suite that prints its failing case to stdout is in
   the kept file; copying logs needs a prose field and a size rule of its own. Revisit if a kept
   file ever lacks the answer.
+
+## D119 `generate` refuses a run that would stop, before it starts
+
+P17 spec §3. A Destructive derived step in ordo's P1b was found only when the replay reached
+it, after the tasks before it had built and tested.
+
+- **Before the run folder is made**, `generate` decides every action of the draft with the
+  run's own policy (`--auto read,build,modify`) and classifier (DevReady's and the repo file's
+  classes, as `run` builds them, from the clone). An action that gets a typed `yes` (a
+  Destructive script, D69) and that the prose file does not skip would stop the run: they are
+  all refused in one error, code `needs-question`, one line each with the task, step, action and
+  the classifier's reasons. `--no-replay` runs nothing and checks nothing.
+- **Only the typed `yes`.** The run's `Ui` answers every question without a typed answer with
+  "run" (an `Ask`, a file outside the task's files) and acknowledges Manuals, so a typed `yes` is
+  the one decision that stops it. The preflight lists exactly what would stop the run; the run's
+  own check stays.

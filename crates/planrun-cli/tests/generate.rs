@@ -314,6 +314,47 @@ fn resume_goes_on_after_a_stop() {
     assert!(!out.contains("planrun: kept "), "{out}");
 }
 
+#[test]
+fn a_destructive_command_is_refused_before_the_run() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let prose_path = clone.with_file_name("prose.toml");
+    let prose = std::fs::read_to_string(&prose_path).unwrap_or_else(|e| panic!("{e}"));
+    let prose = prose.replacen(
+        "commands = [[\"Gate\", \"git status",
+        "commands = [[\"Clean\", \"Remove-Item -Recurse -Force target\"], [\"Gate\", \"git status",
+        1,
+    ) + "\n[[tasks.\"P1-T2\".derived]]\nrun = \"[IO.File]::WriteAllBytes('src/old.rs', @())\"\npaths = [\"src/old.rs\"]\n";
+    std::fs::write(&prose_path, prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan, "--json"];
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("\"code\":\"needs-question\""), "{out}");
+    assert!(out.contains("2 commands would stop the run"), "{out}");
+    assert!(out.contains("P1-T1, step "), "{out}");
+    assert!(out.contains("[io.file]::WriteAllBytes("), "{out}");
+    // D119: nothing ran: no run folder was made and no output was kept.
+    assert_eq!(runs(&f.scratch_area()), None, "{out}");
+    assert!(kept(&f.scratch_area()).is_empty(), "{out}");
+    // The prose file skips one; the other still stops the run before it starts.
+    let prose = std::fs::read_to_string(&prose_path).unwrap_or_else(|e| panic!("{e}"));
+    let prose = prose.replacen(
+        "goal = \"The greet module.\"\n",
+        "goal = \"The greet module.\"\nskip = [{ command = 0, reason = \"no target in the fixture\" }]\n",
+        1,
+    );
+    std::fs::write(&prose_path, prose).unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("1 command would stop the run"), "{out}");
+    assert!(!out.contains("P1-T1, step "), "{out}");
+}
+
 /// The files in the scratch's `kept/`, by name (D118).
 fn kept(area: &Path) -> Vec<PathBuf> {
     let dir = area.join(format!("repo-{STEM}")).join("kept");

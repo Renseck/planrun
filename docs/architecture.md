@@ -560,12 +560,15 @@ scratch clone (D107) and the prose file beside it, then proves it:
 2. `write::assay` writes it into the run folder `<scratch>/r/<8 hex>/<stem>.md`, beside the
    clone (D113); its parse must
    give the same `WritePlan` back (`from_ir`).
-3. The parsed draft runs once, through the ordinary `Runner`, in a worktree at the base
+3. `preflight`: every action the run's policy and classifier give a typed `yes` (a
+   Destructive script the prose file does not skip) is refused, all in one error, before the
+   run folder is made (D119).
+4. The parsed draft runs once, through the ordinary `Runner`, in a worktree at the base
    (`…/<8 hex>/wt`; on Windows, refused up front when it and the longest tracked path pass 240
    characters, D113), with `--auto read,build,modify` and a `Ui` that asks nobody (skips what the
    prose file skips, acknowledges Manuals, stops on any other question). A journal observer ties
    each script's output to its action.
-4. Each task's paths after the run must be its commit's blobs; the blob ids go into the Files
+5. Each task's paths after the run must be its commit's blobs; the blob ids go into the Files
    entries, each script's summary lines into its expectation. `from_ir` writes the final plan
    with a verified marker and the verification note; its parse must `normalize` to the plan that
    ran. Only then is `-o` written.

@@ -26,6 +26,11 @@ pub enum GenerateError {
         /// Why.
         why: String,
     },
+    /// Commands the run would stop on: Destructive scripts the prose file does not skip
+    /// (D119), one line each.
+    #[error("{} would stop the run (--auto read,build,modify): skip them in the prose file or \
+             change them:\n  {}", count(.0.len(), "command"), .0.join("\n  "))]
+    NeedsQuestion(Vec<String>),
     /// The run's worktree plus the longest tracked path would pass Windows' path limit (D113).
     #[error("{0}")]
     PathTooLong(String),
@@ -43,6 +48,15 @@ pub enum GenerateError {
     Io(String),
 }
 
+/// `1 command`, `2 commands`.
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
 impl GenerateError {
     /// The stable code.
     pub fn code(&self) -> &'static str {
@@ -51,6 +65,7 @@ impl GenerateError {
             GenerateError::Range(_) => "bad-range",
             GenerateError::Refused(_) => "refused",
             GenerateError::Content { .. } => "unwritable-content",
+            GenerateError::NeedsQuestion(_) => "needs-question",
             GenerateError::PathTooLong(_) => "path-too-long",
             GenerateError::Run(_) => "run-failed",
             GenerateError::RoundTrip(_) => "round-trip",

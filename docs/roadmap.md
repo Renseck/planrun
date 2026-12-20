@@ -232,6 +232,12 @@ script that fails its run in the scratch's `kept/` (D118). The gate line that cr
 the replay (DevReady 1.28.0) was closed without a change: it was the failing RAM (spec §2.1).
 Design: `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
 
+## P17 — Generate fails once, early, and retries cheaply
+
+From ordo's P1b, which needed five `generate` runs. A command the run would stop on is refused
+before the run, all of them in one error (D119).
+Design: `docs/superpowers/specs/2026-12-20-p17-generate-retries-design.md`.
+
 ## Backlog
 
 - **Retry re-runs a non-idempotent script.** Retrying a failed step re-runs the whole script; a

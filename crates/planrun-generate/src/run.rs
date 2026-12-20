@@ -43,6 +43,7 @@ use crate::build::{self, Built, BuiltTask, Inputs};
 use crate::history;
 use crate::kept::{self, Failure};
 use crate::limit;
+use crate::preflight;
 use crate::prose::{self, Prose};
 use crate::since;
 use crate::verdict::{TaskVerdict, Verdict};
@@ -211,6 +212,11 @@ fn generate_once(
         devready::for_plan(&draft, &classes),
         repo_file::for_plan(&draft, &classes),
     );
+    let (skips, _) = skip_positions(&draft, &built);
+    let stops = preflight::questions(&draft, &run_policy()?, &classifier, &skips);
+    if !stops.is_empty() {
+        return Err(GenerateError::NeedsQuestion(stops));
+    }
     let fingerprints = fingerprints(&git, &built, &prose, &classifier)?;
     let previous = match &request.since {
         Some(path) => Some(since::read(&registry, path, &base)?),
@@ -491,6 +497,30 @@ struct Keep<'k> {
     kept: &'k mut Vec<PathBuf>,
 }
 
+/// The run's policy: `--auto read,build,modify`, never wider (D105).
+fn run_policy() -> Result<Policy, GenerateError> {
+    Policy::new(
+        &[PolicyClass::Read, PolicyClass::Build, PolicyClass::Modify],
+        false,
+    )
+    .map_err(|e| run_error(e.to_string()))
+}
+
+/// The (task, step, action) of every command the prose file skips, and the tasks that hold one.
+fn skip_positions(plan: &Plan, built: &Built) -> (HashSet<(usize, usize, usize)>, HashSet<usize>) {
+    let mut skips = HashSet::new();
+    let mut skip_tasks = HashSet::new();
+    for (ti, task) in built.tasks.iter().enumerate() {
+        for (command, _) in &task.skips {
+            if let Some((si, ai)) = command_position(plan, ti, *command) {
+                skips.insert((ti, si, ai));
+                skip_tasks.insert(ti);
+            }
+        }
+    }
+    (skips, skip_tasks)
+}
+
 /// A commit id's first 10 hex digits.
 fn short(id: &str) -> &str {
     id.get(..10).unwrap_or(id)
@@ -539,11 +569,7 @@ fn run(
     let session = session(ws.root(), &request.env);
     let devready = devready::for_plan(plan, &session);
     let repo = repo_file::for_plan(plan, &session);
-    let policy = Policy::new(
-        &[PolicyClass::Read, PolicyClass::Build, PolicyClass::Modify],
-        false,
-    )
-    .map_err(|e| run_error(e.to_string()))?;
+    let policy = run_policy()?;
     let plan_path = std::fs::canonicalize(draft_path)
         .unwrap_or_else(|_| draft_path.to_path_buf())
         .display()
@@ -619,16 +645,7 @@ impl<'a> GenerateUi<'a> {
         kept_dir: PathBuf,
         kept_line: String,
     ) -> Self {
-        let mut skips = HashSet::new();
-        let mut skip_tasks = HashSet::new();
-        for (ti, task) in built.tasks.iter().enumerate() {
-            for (command, _) in &task.skips {
-                if let Some((si, ai)) = command_position(plan, ti, *command) {
-                    skips.insert((ti, si, ai));
-                    skip_tasks.insert(ti);
-                }
-            }
-        }
+        let (skips, skip_tasks) = skip_positions(plan, built);
         GenerateUi {
             ids: plan.tasks.iter().map(|t| t.id.raw.to_string()).collect(),
             skips,

@@ -8,6 +8,7 @@
 //! - [`history`]: the commits of `<base>..<head>`, one per task.
 //! - [`build`]: commits and prose to the draft [`planrun_parse::write::WritePlan`].
 //! - [`limit`]: Windows' path limit, checked before the run's worktree is made (D113).
+//! - [`preflight`]: the commands the run would stop on, found before it (D119).
 //! - [`run`]: the one run, the recording, the final plan and its checks.
 //! - [`kept`]: a failing script's full output, kept in the scratch (D118).
 //! - [`since`]: `--since`, the previous plan's unchanged leading tasks.
@@ -20,6 +21,7 @@ pub mod error;
 pub mod history;
 pub mod kept;
 pub mod limit;
+pub mod preflight;
 pub mod prose;
 pub mod run;
 pub mod since;
