@@ -51,6 +51,30 @@ impl<'b> Pen<'b> {
         self
     }
 
+    /// Writes `runs` one after another; when they do not fit, the last cell is an ellipsis in
+    /// the style of the run it cuts.
+    pub fn runs(&mut self, runs: &[(&str, Style)]) -> &mut Self {
+        let room = self.room();
+        let total: usize = runs.iter().map(|(s, _)| text::width(s)).sum();
+        if total <= room {
+            for (s, style) in runs {
+                self.text(s, *style);
+            }
+            return self;
+        }
+        let mut left = room.saturating_sub(1);
+        for (s, style) in runs {
+            let shown = text::take(s, left);
+            self.text(shown, *style);
+            left -= text::width(shown);
+            if shown.len() < s.len() {
+                let ellipsis = self.glyphs.get(Glyph::Ellipsis);
+                return self.text(ellipsis, *style);
+            }
+        }
+        self
+    }
+
     /// Writes `glyph` in `style`.
     pub fn glyph(&mut self, glyph: Glyph, style: Style) -> &mut Self {
         let s = self.glyphs.get(glyph);

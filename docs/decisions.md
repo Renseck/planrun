@@ -2130,3 +2130,28 @@ classed Destructive and stopped the run.
   its arguments are still walked. No other `[Convert]` method and no other type changes. Both
   forms class as Modify, part by part, with no template match.
 - **No dependency:** the base64 encoder is a few lines of std (D9).
+
+## D124 The console renders escape sequences in command output
+
+P18 spec §3. Tools that force colour (npm/npx test runners, `cargo --color always`) wrote ESC
+and `[32m` into the TUI's console as text, and the width count was wrong.
+
+- **Where:** only the TUI's console. `planrun-tui/src/ansi.rs` splits each output line into
+  styled spans; it is pure and knows no theme. The journal, `planrun run`'s line output (the
+  terminal interprets the bytes) and generate's kept output (D118) keep the raw bytes.
+- **SGR** (`ESC [ … m`) sets the style: reset, bold, dim, italic, underline, inverse and their
+  clears, the 16 named colours, `38;5;n` / `48;5;n` and `38;2;r;g;b` / `48;2;r;g;b`. An
+  unknown parameter is ignored; a 38 or 48 without its parameters ends the sequence.
+- **Dropped, never shown:** every other CSI (cursor moves, erase line), OSC (ended by BEL or
+  `ESC \`; a hyperlink's text stays), `ESC` and the byte after it, other control characters, and
+  an unterminated sequence at the end of the line.
+- **A CR inside the line** discards the text before it (a progress bar shows its last frame); a
+  tab becomes spaces to the next multiple of 8 cells.
+- **Each line starts at reset:** stdout and stderr interleave, and a block can stop in the middle
+  of a sequence.
+- **Colours on the theme:** red is `err`, green `ok`, yellow `warn`, blue and cyan `act`,
+  magenta `meta`, black `fg3`, white `fg2`, bright white `fg`. Indexed and RGB colours pass
+  through. Without a foreground, stdout stays `fg` and stderr `warn`. Inverse is ratatui's
+  `REVERSED`.
+- **No dependency** (D9): `ansi-to-tui` is tied to a ratatui version and knows no theme; the
+  parser is a page of std.

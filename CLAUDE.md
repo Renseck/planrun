@@ -50,7 +50,8 @@ crates/planrun-cli     the `planrun` binary: check, show (view, render), run (dr
 crates/planrun-tui     the TUI (P6c, docs/tui-design.md): app, driver, terminal, jobs,
                        worker (the runner's thread and its Ui); views plans, inspect, run,
                        dock, history, preview, palette, help; theme, glyph, draw, chrome,
-                       tree, diff, grid (snapshots); README.md: the manual check list
+                       tree, diff, ansi (P18: output's escapes, D124), grid (snapshots);
+                       README.md: the manual check list
 formats/*.toml         built-in plan formats (embedded): assay, superpowers, before-after; the
                        file name is the format id
 claude-plugin/         the planrun plugin (D109): rules.json (the source), skills planrun and

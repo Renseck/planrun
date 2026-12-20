@@ -539,8 +539,9 @@ Its parts:
   `inspect` and `dock` keep their state in the module and their drawing in a `draw` child. The
   shared pieces: `theme` (the colour tokens), `glyph` (the glyphs and their ASCII fallbacks),
   `draw` (the pen, chips, surfaces and their bands, the gut gaps, D98), `chrome` (header with the
-  view tabs, footer, the size gate), `tree` (the navigator), `diff` (unified diffs as rows) and
-  `grid` (the cell grid as text, for snapshots).
+  view tabs, footer, the size gate), `tree` (the navigator), `diff` (unified diffs as rows),
+  `ansi` (output's escape sequences as styled spans, D124) and `grid` (the cell grid as text,
+  for snapshots).
 
 ## 8. Error reporting
 

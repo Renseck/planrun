@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ansi;
 pub mod app;
 pub mod chrome;
 pub mod diff;

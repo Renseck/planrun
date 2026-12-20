@@ -22,6 +22,7 @@ use planrun_exec::ui::{Question, Reply};
 use planrun_model::{ActionKind, ManifestPath, Plan};
 use planrun_parse::Parsed;
 
+use crate::ansi;
 use crate::diff::{self, FileDiff};
 use crate::dock::Dock;
 use crate::draw::{Pen, band, hrule};
@@ -87,6 +88,8 @@ pub struct Line {
     pub warning: bool,
     /// The task a separator stands for.
     pub task: Option<usize>,
+    /// Output's text in its styles (D124); empty for every other label.
+    pub spans: Vec<ansi::Span>,
 }
 
 /// How far the run is.
@@ -277,6 +280,7 @@ impl Run {
             text,
             warning,
             task: None,
+            spans: Vec::new(),
         });
     }
 
@@ -324,12 +328,11 @@ impl Run {
             Stream::Stdout => Label::Out,
             Stream::Stderr => Label::Err,
         };
-        self.log(
-            now,
-            label,
-            line.text.trim_end_matches('\r').to_owned(),
-            false,
-        );
+        let spans = ansi::spans(line.text.trim_end_matches('\r'));
+        self.log(now, label, ansi::plain(&spans), false);
+        if let Some(last) = self.console.last_mut() {
+            last.spans = spans;
+        }
     }
 
     /// `Ui::ask`.

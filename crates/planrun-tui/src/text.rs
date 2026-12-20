@@ -29,6 +29,19 @@ pub fn fit(s: &str, cells: usize, ellipsis: &str) -> String {
     out
 }
 
+/// The longest prefix of `s` that fits in `cells` cells, without an ellipsis.
+pub fn take(s: &str, cells: usize) -> &str {
+    let mut used = 0;
+    for (i, c) in s.char_indices() {
+        let w = c.width().unwrap_or(0);
+        if used + w > cells {
+            return &s[..i];
+        }
+        used += w;
+    }
+    s
+}
+
 /// `s` cut to `cells` cells and padded with spaces to exactly that width.
 pub fn pad(s: &str, cells: usize, ellipsis: &str) -> String {
     let mut out = fit(s, cells, ellipsis);
@@ -69,6 +82,8 @@ mod tests {
         assert_eq!(pad("ab", 4, "…"), "ab  ");
         assert_eq!(right("7", 3), "  7");
         assert_eq!(fit("abc", 0, "…"), "");
+        assert_eq!(take("測試ab", 3), "測");
+        assert_eq!(take("ab", 5), "ab");
     }
 
     #[test]

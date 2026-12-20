@@ -54,3 +54,6 @@ the greeter fixture or any repository with plans the default globs find (or pass
    shell prompt is usable after it. One on another thread (a background job, the runner)
    leaves the screen as it is and prints nothing over it: the job shows as failed, the run as
    ended with the panic's message (D94).
+11. **Coloured output** (D124). A plan whose script runs a tool that forces colour (`npx` with a
+   test runner, `cargo test --color always`) shows its colours in the console, no `[32m` text;
+   a progress bar shows its last frame.

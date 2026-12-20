@@ -216,7 +216,8 @@ and policy), `c` re-check, `/` filter.
   `✕ stopped`, once the task ended. An event is a glyph coloured by status and fg2 text (`·`
   prose and preflight, `±` a step's files, `✓` a step found done, `⊙` a commit with its hash,
   a verdict's `✓ ✕ ! ⊘`); a command is `$ …` in act; stdout sits under a `│` gutter in rule,
-  stderr under `▌` in warn. Times (mm:ss since the run started) are hidden until `t`, for the
+  stderr under `▌` in warn. Output keeps its SGR colours on the theme; other escape sequences
+  are dropped (D124). Times (mm:ss since the run started) are hidden until `t`, for the
   session. Filters 1–5 select the same kinds (events, output, verdicts, warnings);
   `⇣ following` until you scroll; `f` resumes. The band shows `t times` beside the follow
   state.

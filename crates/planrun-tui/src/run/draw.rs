@@ -2,6 +2,8 @@
 //! dock (docs/tui-design.md §6.C). The state it draws lives in the parent module.
 
 use super::*;
+use ratatui::style::{Color, Modifier};
+
 use crate::draw::{Surface, body, fill, plan_regions};
 
 impl Run {
@@ -310,11 +312,11 @@ impl Run {
             }
             Label::Out => {
                 pen.glyph(Glyph::VRule, fg(Token::Rule)).gap(1);
-                pen.text(&line.text, fg(Token::Fg));
+                output(pen, line, Token::Fg);
             }
             Label::Err => {
                 pen.glyph(Glyph::Select, fg(Token::Warn)).gap(1);
-                pen.text(&line.text, fg(Token::Warn));
+                output(pen, line, Token::Warn);
             }
             _ => {
                 let (glyph, color) = line.glyph;
@@ -330,6 +332,59 @@ impl Run {
                 pen.text(&line.text, fg(color));
             }
         }
+    }
+}
+
+/// Output's spans in their styles, on `base` where they name no foreground (D124).
+fn output(pen: &mut Pen<'_>, line: &Line, base: Token) {
+    let runs: Vec<(&str, Style)> = line
+        .spans
+        .iter()
+        .map(|s| (s.text.as_str(), ansi_style(&s.style, base)))
+        .collect();
+    pen.runs(&runs);
+}
+
+/// An SGR style on the theme: the 16 named colours become tokens, indexed and RGB colours stay.
+pub(crate) fn ansi_style(a: &ansi::AnsiStyle, base: Token) -> Style {
+    let mut style = Style::new().fg(a.fg.map_or(base.color(), ansi_color));
+    if let Some(bg) = a.bg {
+        style = style.bg(ansi_color(bg));
+    }
+    let flags = [
+        (a.bold, Modifier::BOLD),
+        (a.dim, Modifier::DIM),
+        (a.italic, Modifier::ITALIC),
+        (a.underline, Modifier::UNDERLINED),
+        (a.inverse, Modifier::REVERSED),
+    ];
+    for (on, modifier) in flags {
+        if on {
+            style = style.add_modifier(modifier);
+        }
+    }
+    style
+}
+
+fn ansi_color(c: ansi::AnsiColor) -> Color {
+    match c {
+        ansi::AnsiColor::Named(n) => named(n).color(),
+        ansi::AnsiColor::Indexed(n) => Color::Indexed(n),
+        ansi::AnsiColor::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
+}
+
+/// The theme's token for a named colour (0–7 normal, 8–15 bright).
+fn named(n: u8) -> Token {
+    match n % 8 {
+        0 => Token::Fg3,
+        1 => Token::Err,
+        2 => Token::Ok,
+        3 => Token::Warn,
+        4 | 6 => Token::Act,
+        5 => Token::Meta,
+        _ if n == 15 => Token::Fg,
+        _ => Token::Fg2,
     }
 }
 
