@@ -35,11 +35,11 @@ the greeter fixture or any repository with plans the default globs find (or pass
    can tell apart, each band a step lighter than its surface; the gut column and the gut row
    between them read as gaps, darker than all three. The dock sits on the console's surface.
 5. **Keys** (§7). F1–F4 (the header's tab follows), `tab`/`shift+tab`, `j`/`k`/arrows (they skip
-   the blank row between tasks), `enter`, `esc`, `R` and `shift+R`, `a`, `c`, `/`, `ctrl+k`,
+   the blank row between tasks), `enter`, `esc`, `r` and `R`, `a`, `c`, `/`, `ctrl+k`,
    `ctrl+p`, and `t` in a run (the console's times appear and go). A held arrow repeats; a held letter does not. In VS Code's
    terminal `ctrl+k` and `ctrl+p` reach the TUI only with
    `terminal.integrated.sendKeybindingsToShell` set (D94).
-6. **A run.** `R` on a plan runs it; the navigator, CHANGES and the console follow the run; a
+6. **A run.** `r` on a plan runs it; the navigator, CHANGES and the console follow the run; a
    question opens the dock over the console. A typed question takes the whole word and enter,
    and refuses a word it does not take.
 7. **The `[o]` shell.** At a question that offers it, `o` leaves the screen and starts pwsh at

@@ -21,7 +21,7 @@ use crate::tree::Node;
 pub enum Cmd {
     /// Open a plan in Inspect (`enter` in Plans).
     Inspect(PathBuf),
-    /// Run the inspected plan with its assumed policy, from a task (`R`, `shift+R`).
+    /// Run the inspected plan with its assumed policy, from a task (`r`, `R`).
     Run(Option<usize>),
     /// Open the assumed policy (`a`).
     Policy,

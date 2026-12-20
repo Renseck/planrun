@@ -72,5 +72,5 @@ expression: screen(&mut core)
    0-35 fg/side, 36-36 fg/gut, 37-119 fg/well
 34 
    0-35 fg/side, 36-36 fg/gut, 37-119 fg/well
-35  R run with this policy   shift+R from this task   a policy…   enter fold   tab panel   ? all keys        planrun 0.1.0
-   0-0 fg/bg1, 1-1 fg/bg1 b, 2-2 fg/bg1, 3-22 fg3/bg1, 23-25 fg/bg1, 26-32 fg/bg1 b, 33-33 fg/bg1, 34-47 fg3/bg1, 48-50 fg/bg1, 51-51 fg/bg1 b, 52-52 fg/bg1, 53-59 fg3/bg1, 60-62 fg/bg1, 63-67 fg/bg1 b, 68-68 fg/bg1, 69-72 fg3/bg1, 73-75 fg/bg1, 76-78 fg/bg1 b, 79-79 fg/bg1, 80-84 fg3/bg1, 85-87 fg/bg1, 88-88 fg/bg1 b, 89-89 fg/bg1, 90-97 fg3/bg1, 98-105 fg/bg1, 106-118 fg3/bg1, 119-119 fg/bg1
+35  r run with this policy   R from this task   a policy…   enter fold   tab panel   ? all keys              planrun 0.1.0
+   0-0 fg/bg1, 1-1 fg/bg1 b, 2-2 fg/bg1, 3-22 fg3/bg1, 23-25 fg/bg1, 26-26 fg/bg1 b, 27-27 fg/bg1, 28-41 fg3/bg1, 42-44 fg/bg1, 45-45 fg/bg1 b, 46-46 fg/bg1, 47-53 fg3/bg1, 54-56 fg/bg1, 57-61 fg/bg1 b, 62-62 fg/bg1, 63-66 fg3/bg1, 67-69 fg/bg1, 70-72 fg/bg1 b, 73-73 fg/bg1, 74-78 fg3/bg1, 79-81 fg/bg1, 82-82 fg/bg1 b, 83-83 fg/bg1, 84-91 fg3/bg1, 92-105 fg/bg1, 106-118 fg3/bg1, 119-119 fg/bg1

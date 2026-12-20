@@ -191,7 +191,7 @@ columns. The selected plan's detail shows the outline with a 16-cell coverage st
 (action, absorbed, manifest, note, manual; a non-zero manual count is always at least one cell),
 the CHECK diagnostics, the journal STATUS, and a PREFLIGHT line saying it is not a background
 check. The band says how many plans there are and where (`5 in ./plans`). Keys: `enter`
-Inspect, `R` opens Inspect and runs from there (a run is always preceded by a visible dry run
+Inspect, `r` opens Inspect and runs from there (a run is always preceded by a visible dry run
 and policy), `c` re-check, `/` filter.
 
 ### B/C. Plan view (F3)
@@ -222,7 +222,7 @@ and policy), `c` re-check, `/` filter.
   state.
 - **Policy in Inspect:** `a` changes the assumed policy (auto classes, expected failures). The
   tags are computed again from `Policy::decide`; the dry run is not run again, since it takes no
-  policy. `R` uses the assumed policy, once the dry run is there; `shift+R` runs from the
+  policy. `r` uses the assumed policy, once the dry run is there; `R` (shift+r) runs from the
   selected task.
 - **Proportions:** `<`/`>` resize the navigator, `+`/`-` move the right split. Kept per session.
 
@@ -301,7 +301,7 @@ Focus: `tab` / `shift+tab`. The focused panel's band shows `▎` and a title in 
 | ↑↓ j k · ←→ h l | move · fold and unfold |
 | enter | open / inspect |
 | esc | back (in a dock: nothing; answers are explicit) |
-| R / shift+R | run / run from this task, with Inspect's policy |
+| r / R | run / run from this task, with Inspect's policy |
 | a | Inspect: assumed policy |
 | c | re-check plan |
 | o | open shell (round trip, §2) |

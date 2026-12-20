@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use planrun_tui::keys::Key;
 use support::{PLANS, screen, setup};
 
@@ -140,4 +142,24 @@ fn without_a_directory_the_plans_view_lists_the_discovered_plans() {
         ["2026-01-01-p1-greet.md", "README.md", "2026-01-02-tools.md"]
     );
     insta::assert_snapshot!(screen(&mut core));
+}
+
+#[test]
+fn r_and_shift_r_open_the_plan_in_inspect() {
+    for key in [Key::Char('r'), Key::Char('R')] {
+        let setup = setup(&["assay-style.md"]);
+        let mut core = setup.core();
+        let checked = core.wait(Duration::from_secs(60), |app| {
+            app.plans()
+                .entries
+                .iter()
+                .any(|e| e.check.value().is_some_and(|f| f.parsed.is_some()))
+        });
+        assert!(checked, "the check did not finish");
+        core.key(key);
+        assert!(
+            core.app().inspect().is_some(),
+            "{key:?} did not open Inspect"
+        );
+    }
 }

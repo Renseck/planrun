@@ -530,7 +530,7 @@ impl App {
             out.push(command(
                 "PLAN",
                 format!("Run {name} with policy {policy}"),
-                "R",
+                "r",
                 Cmd::Run(None),
             ));
             for (t, task) in inspect.plan().tasks.iter().enumerate().skip(1) {
@@ -541,7 +541,7 @@ impl App {
                         task.id.raw,
                         inspect.plan().text(&task.title)
                     ),
-                    "shift+R",
+                    "R",
                     Cmd::Run(Some(t)),
                 ));
             }

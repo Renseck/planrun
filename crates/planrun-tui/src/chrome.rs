@@ -164,7 +164,7 @@ mod tests {
     fn the_footer_leaves_out_keys_that_do_not_fit_and_keeps_all_keys() {
         let area = Rect::new(0, 0, 60, 1);
         let mut buf = Buffer::empty(area);
-        let keys: Vec<(String, String)> = [("enter", "inspect"), ("R", "run…"), ("tab", "panel")]
+        let keys: Vec<(String, String)> = [("enter", "inspect"), ("r", "run…"), ("tab", "panel")]
             .iter()
             .map(|(k, l)| ((*k).to_owned(), (*l).to_owned()))
             .collect();
@@ -178,7 +178,7 @@ mod tests {
             Glyphs::unicode(),
         );
         let row = crate::grid::grid(&buf);
-        assert!(row.contains("enter inspect   R run…   ? all keys"), "{row}");
+        assert!(row.contains("enter inspect   r run…   ? all keys"), "{row}");
         assert!(!row.contains("tab"), "{row}");
         assert!(row.contains("planrun 0.1.0"), "{row}");
     }

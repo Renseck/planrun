@@ -17,10 +17,7 @@ pub const KEYS: [(&str, &str); 17] = [
     ("enter", "open / inspect"),
     ("esc", "back (in a dock: nothing; answers are explicit)"),
     ("tab shift+tab", "focus the next or previous panel"),
-    (
-        "R / shift+R",
-        "run / run from this task, with Inspect's policy",
-    ),
+    ("r / R", "run / run from this task, with Inspect's policy"),
     ("a", "Inspect: the assumed policy"),
     ("c", "check the plans again"),
     ("o", "open a shell, when a question offers it"),

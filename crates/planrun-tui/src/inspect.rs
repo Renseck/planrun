@@ -204,6 +204,7 @@ impl Inspect {
                 self.picking = true;
                 return Did::None;
             }
+            Key::Char('r') if self.dry.value().is_some() => return Did::Run(None),
             Key::Char('R') if self.dry.value().is_some() => {
                 let from = self.tree.current(self.plan()).map(Node::task);
                 return Did::Run(from.filter(|t| *t > 0));
@@ -389,8 +390,8 @@ impl Inspect {
             ];
         }
         vec![
-            ("R".into(), "run with this policy".into()),
-            ("shift+R".into(), "from this task".into()),
+            ("r".into(), "run with this policy".into()),
+            ("R".into(), "from this task".into()),
             ("a".into(), "policy…".into()),
             ("enter".into(), "fold".into()),
             ("tab".into(), "panel".into()),

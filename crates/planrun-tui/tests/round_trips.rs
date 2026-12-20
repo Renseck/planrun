@@ -48,7 +48,7 @@ fn shell_view_and_diff_come_back_to_the_question_and_ctrl_c_ends_after_its_confi
             .is_some_and(|i| matches!(i.dry, Bg::Current(_)))
     });
     assert!(inspected);
-    core.key(Key::Char('R'));
+    core.key(Key::Char('r'));
     assert_eq!(
         question(&mut core),
         "run",

@@ -30,7 +30,7 @@ pub fn pwsh() -> bool {
     }
 }
 
-/// Opens the assay plan, assumes `--auto read,build,modify` and presses `R`.
+/// Opens the assay plan, assumes `--auto read,build,modify` and presses `r`.
 fn started(setup: &Setup) -> Core<TestBackend> {
     let mut core = setup.core();
     core.key(Key::Enter);
@@ -45,7 +45,7 @@ fn started(setup: &Setup) -> Core<TestBackend> {
         Key::Char('b'),
         Key::Char('m'),
         Key::Enter,
-        Key::Char('R'),
+        Key::Char('r'),
     ] {
         core.key(key);
     }

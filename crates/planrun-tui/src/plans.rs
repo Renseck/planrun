@@ -205,7 +205,7 @@ impl Plans {
                 self.selected = 0;
             }
             Key::Enter => return self.with_current(Outcome::Inspect),
-            Key::Char('R') => return self.with_current(Outcome::Run),
+            Key::Char('r' | 'R') => return self.with_current(Outcome::Run),
             Key::Char('c') => {
                 let jobs = self
                     .shown()
@@ -260,7 +260,7 @@ impl Plans {
         }
         vec![
             ("enter".into(), "inspect".into()),
-            ("R".into(), "run…".into()),
+            ("r".into(), "run…".into()),
             ("c".into(), "re-check".into()),
             ("/".into(), "filter".into()),
             ("ctrl+k".into(), "commands".into()),

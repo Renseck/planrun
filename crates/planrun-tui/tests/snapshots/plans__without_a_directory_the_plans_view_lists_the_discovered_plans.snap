@@ -72,5 +72,5 @@ expression: screen(&mut core)
    2-49 fg3/bg0, 50-50 fg2/bg0 b, 51-60 fg3/bg0, 72-72 fg/gut
 34 
    72-72 fg/gut
-35  enter inspect   R run…   c re-check   / filter   ctrl+k commands   ? all keys                            planrun 0.1.0
+35  enter inspect   r run…   c re-check   / filter   ctrl+k commands   ? all keys                            planrun 0.1.0
    0-0 fg/bg1, 1-5 fg/bg1 b, 6-6 fg/bg1, 7-13 fg3/bg1, 14-16 fg/bg1, 17-17 fg/bg1 b, 18-18 fg/bg1, 19-22 fg3/bg1, 23-25 fg/bg1, 26-26 fg/bg1 b, 27-27 fg/bg1, 28-35 fg3/bg1, 36-38 fg/bg1, 39-39 fg/bg1 b, 40-40 fg/bg1, 41-46 fg3/bg1, 47-49 fg/bg1, 50-55 fg/bg1 b, 56-56 fg/bg1, 57-64 fg3/bg1, 65-67 fg/bg1, 68-68 fg/bg1 b, 69-69 fg/bg1, 70-77 fg3/bg1, 78-105 fg/bg1, 106-118 fg3/bg1, 119-119 fg/bg1

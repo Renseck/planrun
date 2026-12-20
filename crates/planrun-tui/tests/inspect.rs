@@ -4,6 +4,7 @@ mod support;
 
 use std::time::Duration;
 
+use planrun_tui::app::Effect;
 use planrun_tui::jobs::Bg;
 use planrun_tui::keys::Key;
 use planrun_tui::tree::Node;
@@ -58,4 +59,55 @@ fn esc_goes_back_to_plans_and_f3_returns() {
     assert!(screen(&mut core).contains("PLANS"));
     core.key(Key::F(3));
     assert!(screen(&mut core).contains("INSPECT"));
+}
+
+/// The task a key would start the run from, `None` when it starts no run.
+fn run_from(
+    core: &mut planrun_tui::driver::Core<ratatui::backend::TestBackend>,
+    key: Key,
+) -> Option<Option<usize>> {
+    let effects = core.app_mut().key(key);
+    effects.into_iter().find_map(|e| match e {
+        Effect::Run(request) => Some(request.from),
+        _ => None,
+    })
+}
+
+#[test]
+fn r_runs_the_plan_and_shift_r_runs_from_the_selected_task() {
+    let setup = setup(&["assay-style.md"]);
+    let mut core = inspected(&setup);
+    let tasks = core.app().inspect().map_or(0, |i| i.plan().tasks.len());
+    assert!(tasks > 1, "the plan needs a second task");
+    while core
+        .app()
+        .inspect()
+        .and_then(|i| i.tree.current(i.plan()))
+        .is_some_and(|n| n.task() == 0)
+    {
+        core.key(Key::Down);
+    }
+    assert_eq!(run_from(&mut core, Key::Char('r')), Some(None));
+    let setup = support::setup(&["assay-style.md"]);
+    let mut core = inspected(&setup);
+    while core
+        .app()
+        .inspect()
+        .and_then(|i| i.tree.current(i.plan()))
+        .is_some_and(|n| n.task() == 0)
+    {
+        core.key(Key::Down);
+    }
+    assert_eq!(run_from(&mut core, Key::Char('R')), Some(Some(1)));
+}
+
+#[test]
+fn r_in_the_policy_picker_toggles_read_and_does_not_run() {
+    let setup = setup(&["assay-style.md"]);
+    let mut core = inspected(&setup);
+    core.key(Key::Char('a'));
+    assert_eq!(run_from(&mut core, Key::Char('r')), None);
+    core.key(Key::Enter);
+    let described = core.app().inspect().map(|i| i.assumed.describe());
+    assert_eq!(described.as_deref(), Some("auto read"));
 }
