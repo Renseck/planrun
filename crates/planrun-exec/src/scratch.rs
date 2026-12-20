@@ -23,6 +23,8 @@ pub const CLONE: &str = "clone";
 pub const RUNS: &str = "r";
 /// The folder of failing scripts' output beside the clone (D118).
 pub const KEPT: &str = "kept";
+/// `planrun generate`'s ledger of passed tasks, beside the clone (D122).
+pub const LEDGER: &str = "ledger.json";
 
 /// Why a scratch could not be made, read or removed.
 #[derive(Debug, thiserror::Error)]
@@ -140,6 +142,12 @@ impl Scratch {
     /// scratch.
     pub fn kept_dir(&self) -> PathBuf {
         self.dir.join(KEPT)
+    }
+
+    /// `planrun generate`'s ledger (D122): `ledger.json` beside the clone, the tasks that passed
+    /// in its runs. `scratch prune` removes it with the scratch.
+    pub fn ledger(&self) -> PathBuf {
+        self.dir.join(LEDGER)
     }
 }
 

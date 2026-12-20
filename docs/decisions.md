@@ -1736,7 +1736,8 @@ in this order. Ids are 40 lowercase hex (planrun's git layer reads SHA-1 reposit
 
 ## D105 `planrun generate`
 
-Amended by D120 (content: every refusal at once, every control character).
+Amended by D120 (content: every refusal at once, every control character) and D122 (reuse
+from the scratch's ledger).
 
 Design: `docs/superpowers/specs/2026-12-05-generate-design.md`; the proposal it implements:
 `docs/superpowers/specs/2026-12-05-pack-proposal.md`.
@@ -1903,6 +1904,8 @@ failed (`Filename too long`).
 
 ## D114 The run folder goes when the run ends
 
+Amended by D122 (the kept header says fresh or resumed; `--resume` keeps build output).
+
 Amends D113. D113 kept `<scratch>/r/<8 hex>` after the run until the next run of the stem or
 `planrun scratch prune`. Every plan has a new stem, so each one left its worktree and build
 output behind: 7.1 GB for P14.
@@ -2060,3 +2063,38 @@ told the caller to make the scratch that existed.
 - **Never a guess:** the match is on `scratch.toml`'s `plan`, not on folder names, and two
   scratches of one stem for two origins are refused outside both origins.
 - `-o` is unchanged: a relative path is relative to the current folder.
+
+## D122 The ledger: tasks that passed in an earlier run are reused
+
+Amends D105 (`--since`) and D114. P17 spec §6. `--since` needs a verified plan, and a failed run
+writes none, so a fail-fix-run loop replayed every task each time: ordo's P1b replayed P1-T21
+to P1-T29 four times though they never changed.
+
+- **`<scratch>/ledger.json`** (schema 1, the base, records) holds, per task id and fingerprint,
+  the tasks that passed in any run of the scratch: planrun's version, DevReady's version (when
+  one classed the plan), the time (UTC) and each script's summary lines by `<step>.<action>`.
+  It is written whole and renamed into place after every run, passed or failed, before the run
+  folder goes. Another base replaces it; at most 500 records, the oldest go. A ledger that
+  cannot be written is a warning: the next run reuses less.
+- **Passed:** a task with a commit whose run commit holds the source commit's blob for every
+  file of its manifest; a task without a commit when a later task started or the run completed.
+  A task whose scripts did not all start in this process (a resume) passed but is not recorded.
+  **Failed:** the task the run stopped in, if it started, loses its record: a fingerprint that
+  failed once is not reused.
+- **Reuse:** without `--since` and `--fresh`, the longest leading run of tasks the ledger holds
+  with the same id, fingerprint, planrun version and DevReady version. A prefix, never a gap:
+  the run starts in a fresh worktree at the last reused commit, in a new session, as `--since`
+  does. `--since` wins when given. `--fresh` reuses nothing and still records. `--resume` reuses
+  what its interrupted run reused (the count is in the run folder) and refuses when the ledger
+  no longer holds those tasks.
+- **The plan says so:** the marker's `reused`, the intro's "unchanged since an earlier run of
+  this scratch (<date>)" (or `--since`'s plan), the verdict's `reused_from: ledger | since`
+  (additive, schema 1).
+- **What reuse rests on:** the same parent and commit trees, prose entry, commands, classes,
+  summary prefixes, planrun and DevReady. Tools outside the tree are not in it, as with
+  `--since`. The plan's verification then rests partly on an earlier run of identical inputs,
+  by default (Rens, P17 Q2).
+- **The kept header (amends D114, D118)** ends with `(fresh)` or `(resumed, folder made <UTC>)`,
+  and `, from <task>` when the run starts after reused tasks. Build output is never reused
+  across runs except by `--resume`, which continues the same run: after a corrupt build cache,
+  generate without `--resume`.

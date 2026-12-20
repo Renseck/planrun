@@ -42,6 +42,7 @@ use crate::GenerateError;
 use crate::build::{self, Built, BuiltTask, Inputs};
 use crate::history;
 use crate::kept::{self, Failure};
+use crate::ledger::{self, Ledger, Reuse};
 use crate::limit;
 use crate::preflight;
 use crate::prose::{self, Prose};
@@ -67,6 +68,9 @@ pub struct Request {
     pub replay: bool,
     /// Keep the run folder when the run fails (`--keep-run`, D114).
     pub keep_run: bool,
+    /// Reuse nothing from the scratch's ledger; the run still records into it (`--fresh`,
+    /// D122).
+    pub fresh: bool,
     /// Extra environment for git and the shells (tests: the fixture's).
     pub env: Vec<(OsString, OsString)>,
 }
@@ -223,16 +227,53 @@ fn generate_once(
         None => None,
     };
     let ids: Vec<String> = built.tasks.iter().map(|t| t.id.clone()).collect();
-    let reused = previous
-        .as_ref()
-        .map_or(0, |p| since::reusable(p, &ids, &fingerprints));
+    let devready_version = version(&devready::for_plan(&draft, &classes));
+    let ledger_path = request.scratch.ledger();
+    let mut ledger = Ledger::read(&ledger_path, &base);
+    let planrun = env!("CARGO_PKG_VERSION");
+    let (reuse, from_ledger) = match &previous {
+        Some(p) => (
+            Reuse {
+                count: since::reusable(p, &ids, &fingerprints),
+                lines: since::lines(p),
+                dates: Vec::new(),
+            },
+            false,
+        ),
+        None if request.fresh => (Reuse::default(), false),
+        None if request.resume => {
+            let n = stored_reuse(&run_dir).min(ids.len());
+            let r = ledger.reuse(
+                &ids[..n],
+                &fingerprints[..n],
+                planrun,
+                devready_version.as_deref(),
+            );
+            if r.count != n {
+                return Err(run_error(format!(
+                    "--resume: the interrupted run reused {n} tasks, and the ledger no longer \
+                     holds them all; generate without --resume"
+                )));
+            }
+            (r, true)
+        }
+        None => (
+            ledger.reuse(&ids, &fingerprints, planrun, devready_version.as_deref()),
+            true,
+        ),
+    };
+    let reused = reuse.count;
     let start = built.tasks[..reused]
         .iter()
         .rev()
         .find_map(|t| t.commit.as_ref().map(|c| c.id.clone()))
         .unwrap_or_else(|| base.clone());
     let ran = if reused == built.tasks.len() {
-        status("planrun: every task is unchanged since the previous plan; nothing runs");
+        status(if from_ledger {
+            "planrun: every task is unchanged since an earlier run of this scratch; nothing runs"
+        } else {
+            "planrun: every task is unchanged since the previous plan; nothing runs"
+        });
         Ran {
             outputs: HashMap::new(),
             skipped: Vec::new(),
@@ -253,31 +294,45 @@ fn generate_once(
             &start,
             request.resume,
         )?;
+        if !request.resume {
+            let path = run_dir.join(REUSED);
+            std::fs::write(&path, reused.to_string()).map_err(io(&path))?;
+        }
         if reused > 0 {
+            let source = if from_ledger {
+                "an earlier run of this scratch"
+            } else {
+                "the previous plan"
+            };
             status(&format!(
-                "planrun: {reused} leading tasks are unchanged since the previous plan; the run \
-                 starts at {}",
+                "planrun: {reused} leading tasks are unchanged since {source}; the run starts at \
+                 {}",
                 built.tasks[reused].id
             ));
         }
         let from = (reused > 0).then_some(reused);
-        let line = format!(
-            "planrun {} generate {}..{}, scratch {}, run {}",
-            env!("CARGO_PKG_VERSION"),
-            short(&base),
-            short(&head),
-            request.scratch.info.plan,
-            run_dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
+        let made = request.resume.then(|| {
+            std::fs::metadata(&draft_path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        });
+        let line = run_line(
+            &base,
+            &head,
+            &request.scratch.info.plan,
+            &run_dir,
+            made,
+            (reused > 0).then(|| built.tasks[reused].id.as_str()),
         );
         let keep = Keep {
             dir: request.scratch.kept_dir(),
             line,
             kept,
         };
-        run(
+        let mut captured = Captured::default();
+        let result = run(
             request,
             &draft,
             &draft_path,
@@ -286,7 +341,31 @@ fn generate_once(
             from,
             keep,
             status,
-        )?
+            &mut captured,
+        );
+        let book = Book {
+            draft: &draft,
+            built: &built,
+            fingerprints: &fingerprints,
+            skips: &skips,
+            start: &start,
+            reused,
+            captured: &captured,
+            completed: result.is_ok(),
+            patterns: &prose.summary(),
+            planrun,
+            devready: devready_version.as_deref(),
+        };
+        if let Err(e) = book
+            .update(&git, &worktree, &request.env, &mut ledger)
+            .and_then(|()| ledger.write(&ledger_path).map_err(|e| e.to_string()))
+        {
+            status(&format!(
+                "planrun: warning: the ledger {} was not updated ({e}); the next run reuses less",
+                ledger_path.display()
+            ));
+        }
+        result?
     };
     let mut recorded = draft.clone();
     record_blobs(
@@ -298,11 +377,10 @@ fn generate_once(
         reused,
         &request.env,
     )?;
-    let previous_lines = previous.as_ref().map(since::lines).unwrap_or_default();
     record_lines(
         &mut recorded,
         &ran.outputs,
-        &previous_lines,
+        &reuse.lines,
         reused,
         &prose.summary(),
     );
@@ -327,14 +405,20 @@ fn generate_once(
         .intro
         .push_str(&note(&built, &base, &head, &ran, devready.as_deref()));
     if reused > 0 {
-        let since = request
-            .since
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+        let (since, whose) = match (&request.since, reuse.dates.len()) {
+            (Some(p), _) => (format!("`{}`", p.display()), "its run"),
+            (None, 1) => (
+                format!("an earlier run of this scratch ({})", reuse.dates[0]),
+                "that run",
+            ),
+            (None, _) => (
+                format!("earlier runs of this scratch ({})", reuse.dates.join(", ")),
+                "those runs",
+            ),
+        };
         final_plan.intro.push_str(&format!(
-            "\nTasks {} to {} are unchanged since `{since}` (same commits, prose and classes): \
-             their results come from its run.\n",
+            "\nTasks {} to {} are unchanged since {since} (same commits, prose and classes): \
+             their results come from {whose}.\n",
             built.tasks[0].id,
             built.tasks[reused - 1].id
         ));
@@ -358,6 +442,9 @@ fn generate_once(
     );
     for t in verdict.tasks.iter_mut().take(reused) {
         t.reused = true;
+    }
+    if reused > 0 {
+        verdict.reused_from = Some(if from_ledger { "ledger" } else { "since" }.to_owned());
     }
     for t in &mut verdict.tasks {
         t.skipped = built
@@ -384,6 +471,7 @@ fn verdict(
         plan: Some(request.output.display().to_string()),
         verified,
         reused,
+        reused_from: None,
         devready,
         tasks: built
             .tasks
@@ -485,6 +573,8 @@ struct Ran {
 struct Capture {
     current: Option<(String, usize, usize)>,
     outputs: HashMap<(String, usize, usize), Vec<String>>,
+    /// The tasks an action of which started in this run, in order (D122).
+    started: Vec<String>,
     /// The current script's output, both streams, for a kept file (D118).
     lines: Vec<OutLine>,
 }
@@ -521,6 +611,194 @@ fn skip_positions(plan: &Plan, built: &Built) -> (HashSet<(usize, usize, usize)>
     (skips, skip_tasks)
 }
 
+/// The run folder's file that holds how many leading tasks the run reused, for `--resume`.
+const REUSED: &str = "reused";
+
+/// How many leading tasks the interrupted run in `run_dir` reused; 0 without the file.
+fn stored_reuse(run_dir: &Path) -> usize {
+    std::fs::read_to_string(run_dir.join(REUSED))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// The DevReady version whose effects file classes the plan, when there is one.
+fn version(effects: &DevReadyEffects) -> Option<String> {
+    match effects.source() {
+        EffectsSource::Found { version, .. } => Some(version.clone()),
+        _ => None,
+    }
+}
+
+/// The kept file's first line (D118, D122): planrun's version, the range, the scratch, the run's
+/// key, and whether the run is fresh or resumed (`made`: when its folder was made, ms since the
+/// epoch) and where it starts after reused tasks.
+fn run_line(
+    base: &str,
+    head: &str,
+    plan: &str,
+    run_dir: &Path,
+    made: Option<u64>,
+    from: Option<&str>,
+) -> String {
+    let kind = match made {
+        Some(ms) => format!("resumed, folder made {}", kept::utc(ms)),
+        None => "fresh".to_owned(),
+    };
+    let from = from.map(|id| format!(", from {id}")).unwrap_or_default();
+    format!(
+        "planrun {} generate {}..{}, scratch {plan}, run {} ({kind}{from})",
+        env!("CARGO_PKG_VERSION"),
+        short(base),
+        short(head),
+        run_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    )
+}
+
+/// What the run captured, also when it failed: each script's output and the tasks that started.
+#[derive(Default)]
+struct Captured {
+    outputs: HashMap<(String, usize, usize), Vec<String>>,
+    started: Vec<String>,
+}
+
+/// What the ledger needs from a run (D122).
+struct Book<'a> {
+    draft: &'a Plan,
+    built: &'a Built,
+    fingerprints: &'a [String],
+    skips: &'a HashSet<(usize, usize, usize)>,
+    start: &'a str,
+    reused: usize,
+    captured: &'a Captured,
+    completed: bool,
+    patterns: &'a [String],
+    planrun: &'a str,
+    devready: Option<&'a str>,
+}
+
+impl Book<'_> {
+    /// Records the tasks that passed in the run, from the first it ran: a task with a commit
+    /// whose run commit holds the source commit's blobs, a task without one when a later task
+    /// started or the run completed. A task whose scripts did not all start in this process (a
+    /// resume) passed but is not recorded: its lines are not here. The task the run stopped in,
+    /// if it started, loses its record: a fingerprint that failed is not reused.
+    fn update(
+        &self,
+        git: &Git,
+        worktree: &Path,
+        env: &[(OsString, OsString)],
+        ledger: &mut Ledger,
+    ) -> Result<(), String> {
+        let wt = Git::new(worktree, env.to_vec());
+        let list = wt
+            .run(
+                &["rev-list", "--reverse", &format!("{}..HEAD", self.start)],
+                None,
+                &[],
+            )
+            .map_err(|e| e.to_string())?;
+        let executed: Vec<String> = String::from_utf8_lossy(&list)
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let mut done = executed.iter();
+        let at = kept::utc(now_ms());
+        for ti in self.reused..self.built.tasks.len() {
+            let task = &self.built.tasks[ti];
+            let passed = match &task.commit {
+                Some(source) => match done.next() {
+                    Some(id) => self.same_blobs(git, &wt, &source.id, id, ti)?,
+                    None => false,
+                },
+                None => self.completed || self.started_after(ti),
+            };
+            if !passed {
+                if !self.completed && self.captured.started.contains(&task.id) {
+                    ledger.forget(&task.id, &self.fingerprints[ti]);
+                }
+                return Ok(());
+            }
+            if let Some(lines) = self.lines(ti) {
+                ledger.record(ledger::Entry {
+                    task: task.id.clone(),
+                    fingerprint: self.fingerprints[ti].clone(),
+                    planrun: self.planrun.to_owned(),
+                    devready: self.devready.map(str::to_owned),
+                    at: at.clone(),
+                    lines,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an action of a task after `ti` started in this run.
+    fn started_after(&self, ti: usize) -> bool {
+        self.built.tasks[ti + 1..]
+            .iter()
+            .any(|t| self.captured.started.contains(&t.id))
+    }
+
+    /// Whether every manifest file of task `ti` has the same blob in the run's commit `done` as
+    /// in the source commit.
+    fn same_blobs(
+        &self,
+        git: &Git,
+        wt: &Git,
+        source: &str,
+        done: &str,
+        ti: usize,
+    ) -> Result<bool, String> {
+        for entry in &self.draft.tasks[ti].manifest.entries {
+            let ManifestPath::File(path) = &entry.path else {
+                continue;
+            };
+            let want = history::blob_id(git, source, path.as_str()).map_err(|e| e.to_string())?;
+            let got = history::blob_id(wt, done, path.as_str()).map_err(|e| e.to_string())?;
+            if want != got {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Task `ti`'s scripts' summary lines by `<step>.<action>`, or `None` when one of the
+    /// scripts the run does not skip did not start in this process.
+    fn lines(&self, ti: usize) -> Option<std::collections::BTreeMap<String, String>> {
+        let task = &self.draft.tasks[ti];
+        let id = task.id.raw.to_string();
+        let mut lines = std::collections::BTreeMap::new();
+        for (si, step) in task.steps.iter().enumerate() {
+            for (ai, action) in step.actions.iter().enumerate() {
+                if !matches!(
+                    action.kind,
+                    ActionKind::RunScript(_) | ActionKind::Commit(_)
+                ) || self.skips.contains(&(ti, si, ai))
+                {
+                    continue;
+                }
+                let output = self.captured.outputs.get(&(id.clone(), si, ai))?;
+                let text = summary(output, self.patterns);
+                if !text.is_empty() {
+                    lines.insert(ledger::key(si, ai), text);
+                }
+            }
+        }
+        Some(lines)
+    }
+}
+
+/// Milliseconds since the epoch.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 /// A commit id's first 10 hex digits.
 fn short(id: &str) -> &str {
     id.get(..10).unwrap_or(id)
@@ -536,6 +814,7 @@ fn run(
     from: Option<usize>,
     keep: Keep<'_>,
     status: &mut dyn FnMut(&str),
+    captured: &mut Captured,
 ) -> Result<Ran, GenerateError> {
     let ws =
         Workspace::open(worktree, request.env.clone()).map_err(|e| run_error(e.to_string()))?;
@@ -561,6 +840,9 @@ fn run(
             && let Ok(mut c) = seen.lock()
         {
             let key = (at.task.clone(), at.step, at.action);
+            if !c.started.contains(&at.task) {
+                c.started.push(at.task.clone());
+            }
             c.current = matches!(kind.as_str(), "script" | "commit").then(|| key.clone());
             c.outputs.insert(key, Vec::new());
             c.lines.clear();
@@ -591,6 +873,10 @@ fn run(
         None => runner.run(),
     };
     kept.append(&mut ui.kept);
+    if let Ok(c) = capture.lock() {
+        captured.outputs = c.outputs.clone();
+        captured.started = c.started.clone();
+    }
     let finished = finished.map_err(|e| run_error(e.to_string()))?;
     if finished.end != End::Completed {
         let why = ui
@@ -1087,4 +1373,35 @@ pub fn classify(
     command: &str,
 ) -> PolicyClass {
     DefaultClassifier::with_repo(devready, repo).classify(Shell::Pwsh, command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_run_line_says_fresh_or_resumed_and_where_it_starts() {
+        let dir = Path::new("/s/r/a4c5fafb");
+        let base = "6bcc334f19a5d9da8ce5b7d9e06b7000761af26f";
+        let head = "f08824c349aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let fresh = run_line(base, head, "p1b", dir, None, None);
+        assert!(
+            fresh.ends_with(" generate 6bcc334f19..f08824c349, scratch p1b, run a4c5fafb (fresh)"),
+            "{fresh}"
+        );
+        let resumed = run_line(
+            base,
+            head,
+            "p1b",
+            dir,
+            Some(1_797_773_257_000),
+            Some("P1-T30"),
+        );
+        assert!(
+            resumed.ends_with(
+                ", run a4c5fafb (resumed, folder made 2026-12-20T13:27:37Z, from P1-T30)"
+            ),
+            "{resumed}"
+        );
+    }
 }

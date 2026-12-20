@@ -452,6 +452,133 @@ fn the_scratch_resolves_from_its_clone_and_from_outside_a_repository() {
     );
 }
 
+/// A gate that fails while `flag` exists: the flag is outside the tree, so the task's
+/// fingerprint does not change with it.
+fn flag_gate(flag: &Path) -> String {
+    format!(
+        "$ref = if (Test-Path '{}') {{ 'refs/heads/none' }} else {{ 'HEAD' }}; git rev-parse -q --verify $ref | Out-Null; $gate = $LASTEXITCODE; \"gate exit code: $gate\"",
+        flag.display()
+    )
+}
+
+/// The scratch's ledger (D122), or "" without one.
+fn ledger(area: &Path) -> String {
+    std::fs::read_to_string(area.join(format!("repo-{STEM}")).join("ledger.json"))
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_ledger_reuses_what_passed_in_a_failed_run() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let flag = f.outside().join("fail-t2");
+    std::fs::create_dir_all(f.outside()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&flag, "").unwrap_or_else(|e| panic!("{e}"));
+    let (_, base) = scratch(&f, &flag_gate(&flag));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan, "--json"];
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 1, "{out}");
+    let book = ledger(&f.scratch_area());
+    assert!(book.contains("\"task\": \"P1-T1\""), "{book}");
+    assert!(!book.contains("\"task\": \"P1-T2\""), "{book}");
+    // D122: the kept header says the run was fresh.
+    let first = kept(&f.scratch_area());
+    let text = std::fs::read_to_string(&first[0]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        text.lines().next().is_some_and(|l| l.ends_with(" (fresh)")),
+        "{text}"
+    );
+    // The fix needs no --since: the ledger holds P1-T1, and the run starts at P1-T2.
+    std::fs::remove_file(&flag).unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("\"reused\":1,\"reused_from\":\"ledger\""),
+        "{out}"
+    );
+    assert!(
+        out.contains("an earlier run of this scratch; the run starts at P1-T2"),
+        "{out}"
+    );
+    let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains(" reused=1 "), "{text}");
+    assert!(
+        text.contains("Tasks P1-T1 to P1-T1 are unchanged since an earlier run of this scratch ("),
+        "{text}"
+    );
+    git(&f, f.path(), &["add", "--", &plan]);
+    git(&f, f.path(), &["commit", "-q", "-m", "the plan"]);
+    let (code, out) = planrun(&f, f.path(), &["run", &plan, "--auto", "read,build,modify"]);
+    assert_eq!(code, 0, "{out}");
+    // Every task passed: the next generate runs nothing; --fresh runs every task.
+    let other = format!("docs/plans/{STEM}-again.md");
+    let again = [
+        "generate",
+        &range,
+        "--scratch",
+        STEM,
+        "-o",
+        &other,
+        "--json",
+    ];
+    let (code, out) = planrun(&f, f.path(), &again);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("\"reused\":2,\"reused_from\":\"ledger\""),
+        "{out}"
+    );
+    assert!(
+        out.contains("every task is unchanged since an earlier run of this scratch"),
+        "{out}"
+    );
+    let (code, out) = planrun(&f, f.path(), &[&again[..], &["--fresh"]].concat());
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"reused\":0,\"devready\""), "{out}");
+}
+
+#[test]
+fn a_task_that_failed_is_not_reused() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    std::fs::create_dir_all(f.outside()).unwrap_or_else(|e| panic!("{e}"));
+    let t1 = f.outside().join("fail-t1");
+    let t2 = f.outside().join("fail-t2");
+    let (clone, base) = scratch(&f, &flag_gate(&t2));
+    let prose_path = clone.with_file_name("prose.toml");
+    let prose = std::fs::read_to_string(&prose_path).unwrap_or_else(|e| panic!("{e}"));
+    let t1_line = format!("commands = [[\"Gate\", {:?}]]", flag_gate(&t1));
+    let prose = prose.replacen(
+        "commands = [[\"Gate\", \"git status --porcelain | Out-Null; $gate = $LASTEXITCODE; \\\"gate exit code: $gate\\\"\"]]",
+        &t1_line,
+        1,
+    );
+    assert!(prose.contains(&t1_line), "{prose}");
+    std::fs::write(&prose_path, prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let args = ["generate", &range, "--scratch", STEM, "-o", &plan, "--json"];
+    std::fs::write(&t2, "").unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 1, "{out}");
+    assert!(ledger(&f.scratch_area()).contains("\"task\": \"P1-T1\""));
+    // The same P1-T1 now fails: its record goes, though its fingerprint is the same.
+    std::fs::write(&t1, "").unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &[&args[..], &["--fresh"]].concat());
+    assert_eq!(code, 1, "{out}");
+    assert!(!ledger(&f.scratch_area()).contains("\"task\": \"P1-T1\""));
+    std::fs::remove_file(&t1).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::remove_file(&t2).unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, f.path(), &args);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"reused\":0,\"devready\""), "{out}");
+}
+
 /// The files in the scratch's `kept/`, by name (D118).
 fn kept(area: &Path) -> Vec<PathBuf> {
     let dir = area.join(format!("repo-{STEM}")).join("kept");
@@ -529,7 +656,11 @@ fn since_reuses_the_unchanged_leading_task_after_a_fixup() {
         &[&args[..], &["--since", &plan, "--json"]].concat(),
     );
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("\"reused\":1"), "{out}");
+    // D122: `--since` wins over the ledger, which holds both tasks of the first run.
+    assert!(
+        out.contains("\"reused\":1,\"reused_from\":\"since\""),
+        "{out}"
+    );
     let text = std::fs::read_to_string(f.path().join(&plan)).unwrap_or_else(|e| panic!("{e}"));
     assert!(text.contains(" reused=1 "), "{text}");
     assert!(text.contains("- Create `NOTES.txt` (blob `"), "{text}");

@@ -57,6 +57,18 @@ fn stamp(ms: u64) -> String {
     )
 }
 
+/// `yyyy-MM-ddTHH:mm:ssZ` in UTC, for milliseconds since the epoch.
+pub fn utc(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (y, m, d) = civil(secs / 86_400);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        (secs / 3600) % 24,
+        (secs / 60) % 60,
+        secs % 60
+    )
+}
+
 /// Days since the epoch as a UTC date: Howard Hinnant's days-to-civil.
 fn civil(days: u64) -> (i64, i64, i64) {
     let z = i64::try_from(days).unwrap_or(0) + 719_468;

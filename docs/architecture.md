@@ -576,7 +576,9 @@ scratch clone (D107) and the prose file beside it, then proves it:
 At execution, the commit gate compares the task's paths with the recorded blob ids before the
 commit (D104). `--since` reuses unchanged leading tasks by fingerprint; `--resume` continues an
 interrupted run (a crash, or a failed run kept with `--keep-run`); the run folder goes when the
-run ends (D114); the script that fails the run leaves its full output in `<scratch>/kept/`,
+run ends (D114); the tasks that passed in any run are recorded in `<scratch>/ledger.json`,
+and the next run reuses the leading ones it holds unless `--since` or `--fresh` is given (D122);
+the script that fails the run leaves its full output in `<scratch>/kept/`,
 which outlives the run folder (D118); `--no-replay` writes a draft that `check` refuses without
 `--draft`.
 

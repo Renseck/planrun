@@ -34,7 +34,8 @@ crates/planrun-exec    IR → effects: git, workspace, eol, tree, handler, trans
 crates/planrun-generate  planrun generate (P12, D105): prose, history, build (the draft),
                        run (the one run, recording, round trip), since, verdict; limit
                        (P14: Windows' path limit, D113); kept (P16: a failing script's
-                       output, D118); preflight (P17: what would stop the run, D119)
+                       output, D118); preflight (P17: what would stop the run, D119);
+                       ledger (P17: tasks that passed in earlier runs, D122)
 crates/planrun-claude  the Claude Code hooks, kit runtime B (P13, D109): input, log, lock,
                        state, rules (claude-plugin/rules.json, compiled in), session,
                        pre_edit (the plan guard, D111), command_rules, capability; the

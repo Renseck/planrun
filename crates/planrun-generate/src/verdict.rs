@@ -14,8 +14,11 @@ pub struct Verdict {
     pub plan: Option<String>,
     /// The plan ran (false for a `--no-replay` draft).
     pub verified: bool,
-    /// Leading tasks taken from an earlier plan by `--since`.
+    /// Leading tasks taken from an earlier plan (`--since`) or an earlier run (the ledger).
     pub reused: u32,
+    /// Where the reused tasks come from: `since` or `ledger` (D122); absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reused_from: Option<String>,
     /// The DevReady version whose effects file classed the run, when there was one.
     pub devready: Option<String>,
     /// Per task, in plan order.
@@ -34,7 +37,7 @@ pub struct TaskVerdict {
     pub id: String,
     /// Its fingerprint (12 hex).
     pub fingerprint: String,
-    /// Taken from an earlier plan by `--since`.
+    /// Taken from an earlier plan or an earlier run.
     pub reused: bool,
     /// The commands the run skipped, by index, with why.
     pub skipped: Vec<(usize, String)>,
@@ -58,6 +61,7 @@ impl Verdict {
             plan: None,
             verified: false,
             reused: 0,
+            reused_from: None,
             devready: None,
             tasks: Vec::new(),
             error: Some(ErrorVerdict {

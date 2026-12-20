@@ -173,6 +173,10 @@ enum Command {
         /// Keep the run folder when the run fails, for `--resume` (D114); removed otherwise.
         #[arg(long)]
         keep_run: bool,
+        /// Reuse no task from the scratch's ledger of earlier runs (D122); the run still
+        /// records into it.
+        #[arg(long)]
+        fresh: bool,
         /// Print the verdict as one line of JSON.
         #[arg(long)]
         json: bool,
@@ -375,6 +379,7 @@ fn main() -> ExitCode {
             resume,
             no_replay,
             keep_run,
+            fresh,
             json,
         } => generate::generate(
             &generate::Args {
@@ -385,6 +390,7 @@ fn main() -> ExitCode {
                 resume: *resume,
                 no_replay: *no_replay,
                 keep_run: *keep_run,
+                fresh: *fresh,
                 json: *json,
             },
             &mut out,

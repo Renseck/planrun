@@ -26,8 +26,11 @@ tree gets one file: the plan. The commands and their agent modes are in the plan
    `crates/planrun-generate/src/prose.rs` in planrun's repository (D105).
 5. **Generate**, in Rens' repository (`--scratch` also resolves from the clone, D121):
    `planrun generate <base>..HEAD --scratch <plan stem> -o <plan path> --json`.
-   After a review fix: the same with `--since <plan path>`. After a crash, or a failed run
-   generated with `--keep-run`: `--resume`. The run folder goes when the run ends (D114).
+   After a failed run, fix and run the same command again: the scratch's ledger reuses the
+   leading tasks that passed (D122); `--fresh` reuses nothing. After a review fix of a passed
+   plan: the same with `--since <plan path>`. After a crash, or a failed run generated with
+   `--keep-run`: `--resume`; but after a corrupt build cache (a kept header that says
+   `resumed`), generate without `--resume`. The run folder goes when the run ends (D114).
    A failed run prints `planrun: kept <path>` (JSON: `kept`): the failing script's full output.
    Read it before you fix, rerun or resume (D118). A refusal before the run lists every
    command that would stop it (`needs-question`, D119): fix them all, then generate again.

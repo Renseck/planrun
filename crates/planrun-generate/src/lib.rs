@@ -11,6 +11,7 @@
 //! - [`preflight`]: the commands the run would stop on, found before it (D119).
 //! - [`run`]: the one run, the recording, the final plan and its checks.
 //! - [`kept`]: a failing script's full output, kept in the scratch (D118).
+//! - [`ledger`]: the tasks that passed in earlier runs of the scratch, reused (D122).
 //! - [`since`]: `--since`, the previous plan's unchanged leading tasks.
 //! - [`verdict`]: the JSON verdict.
 
@@ -20,6 +21,7 @@ pub mod build;
 pub mod error;
 pub mod history;
 pub mod kept;
+pub mod ledger;
 pub mod limit;
 pub mod preflight;
 pub mod prose;

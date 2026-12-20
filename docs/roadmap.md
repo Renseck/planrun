@@ -237,7 +237,9 @@ Design: `docs/superpowers/specs/2026-12-08-p16-failures-say-why-design.md`.
 From ordo's P1b, which needed five `generate` runs. A command the run would stop on is refused
 before the run, all of them in one error (D119). Every file plan text cannot carry is refused
 at once, and every control character counts, not only CR (D120). `--scratch` resolves from
-the origin, the scratch clone or anywhere else (D121).
+the origin, the scratch clone or anywhere else (D121). Tasks that passed in an earlier run of
+the scratch are reused from its ledger, so a fix after a failed run replays only from the
+failing task; `--fresh` turns it off (D122).
 Design: `docs/superpowers/specs/2026-12-20-p17-generate-retries-design.md`.
 
 ## Backlog
