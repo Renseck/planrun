@@ -1780,8 +1780,8 @@ writes, and the plan file `planrun generate -o` writes, after its round trip pas
 
 ## D107 The scratch area and `planrun scratch`
 
-Amended by D113 (`generate`'s run beside the clone, Windows' path limit) and D121 (`--scratch`
-from any folder).
+Amended by D113 (`generate`'s run beside the clone, Windows' path limit), D121 (`--scratch`
+from any folder) and D125 (the TUI's prune prompt).
 
 - `%LOCALAPPDATA%\planrun\scratch\` on Windows, `$XDG_DATA_HOME/planrun/scratch/` or
   `~/.local/share/planrun/scratch/` elsewhere; `PLANRUN_SCRATCH_DIR` overrides it (tests).
@@ -2155,3 +2155,27 @@ and `[32m` into the TUI's console as text, and the width count was wrong.
   `REVERSED`.
 - **No dependency** (D9): `ansi-to-tui` is tied to a ratatui version and knows no theme; the
   parser is a page of std.
+
+## D125 The TUI offers to prune the plan's scratch clones after a completed run
+
+Amends D107. P18 spec §5. A generated plan's scratch clone is only useful until the plan has run,
+and `planrun scratch prune --plan <stem> --executed` was seldom run: the clones held GB of build
+caches.
+
+- **When.** A run the TUI started or resumed ends `completed`: a background job looks for the
+  scratch clones of the plan's stem whose `scratch.toml` origin is this repository (as given,
+  then canonicalized) and whose state is executed (`scratch::executed_of`). Only those are read
+  for their state and sized. A run that stopped or failed looks for nothing.
+- **The prompt** opens in the console's region when the job finds any: the count, the stem, the
+  size in MB as `planrun scratch list` prints it, each folder. `y` prunes, `n` or `esc` keeps.
+  The Ctrl-C end confirm (D91) comes first when both are open. `p` opens it again while clones
+  are left and none is being removed; the footer shows `p prune <n> clones`.
+- **The removal** is a background job: `scratch::remove` for each clone in turn (it still refuses
+  a folder without `scratch.toml`), one console line per clone, then a summary. A clone that
+  could not be removed stays offered.
+- **Scope:** this plan's clones from this repository only; never another plan's, another
+  repository's, or one in state new or generated.
+- **The area** is `PLANRUN_SCRATCH_DIR` and the rest of D107's variables, from the TUI's context
+  first (the tests' fixture), then the process's.
+- **Amends D107:** besides `planrun scratch prune --apply`, the TUI removes scratch folders,
+  after this confirm. What writes the scratch area (D106) does not change.

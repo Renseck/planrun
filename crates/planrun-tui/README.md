@@ -59,3 +59,6 @@ the greeter fixture or any repository with plans the default globs find (or pass
    a progress bar shows its last frame.
 12. **Plan names.** At 160 columns a generated plan's name (`2026-12-20-p18-tui-fixes.md`)
    shows whole in the Plans table; at 120 it is cut with `…`.
+13. **Prune** (D125). After a completed run of a plan made with `planrun generate`, the PRUNE
+   SCRATCH CLONES prompt names its clone and size; `n` keeps it, `p` asks again, `y` removes it
+   and `planrun scratch list` no longer shows it.

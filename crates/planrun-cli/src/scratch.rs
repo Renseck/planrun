@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use planrun_exec::git::Git;
-use planrun_exec::scratch::{self, Listed, Selection};
+use planrun_exec::scratch::{self, Listed, Selection, megabytes};
 
 use crate::{OK, PLAN_ERRORS, USAGE};
 
@@ -91,10 +91,6 @@ fn line(l: &Listed) -> String {
         megabytes(l.bytes),
         l.scratch.info.origin
     )
-}
-
-fn megabytes(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
 
 /// `scratch prune`: a preview of what the filters select, or with `apply` its removal.

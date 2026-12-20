@@ -527,8 +527,9 @@ Its parts:
   as its work's failure (D94).
 - **Background jobs** (`jobs::Job`, one thread each): the plans directory's scan and each plan's
   check with its journal's state, `lock.live`, `update --check` (planrun-cli hands it in), the
-  dry run, the diffs for CHANGES and `[d]`, the journal scan for History, and the resume
-  preview. Each result carries its input's fingerprint and is one of five states (`jobs::Bg`).
+  dry run, the diffs for CHANGES and `[d]`, the journal scan for History, the resume
+  preview, and after a completed run the plan's executed scratch clones and their removal
+  (D125). Each result carries its input's fingerprint and is one of five states (`jobs::Bg`).
 - **The runner** runs on its worker thread (`worker`, D90): its `Ui` sends `status` and `output`
   and makes `ask`, `view`, `diff` and `shell` blocking round trips to the render thread; a
   journal observer built on that thread forwards every record. The plan view's Run mode

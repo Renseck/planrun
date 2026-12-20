@@ -235,6 +235,10 @@ It covers the console's region, on well with its band on wellband (D98). It has 
 Footer and header switch to the dock. `tab` moves focus into the tree and inspector to look
 around before answering.
 
+After a completed run the same region holds the PRUNE SCRATCH CLONES prompt when the plan has
+executed scratch clones (D125): the count, the stem, the size and each folder; `y` prunes, `n`
+keeps, `p` asks again. The Ctrl-C confirm comes first.
+
 One layout per `QuestionKind` variant; the match is exhaustive (D86). The answers column is
 illustrative; the runner's choices decide.
 
@@ -306,6 +310,7 @@ Focus: `tab` / `shift+tab`. The focused panel's band shows `▎` and a title in 
 | a | Inspect: assumed policy |
 | c | re-check plan |
 | o | open shell (round trip, §2) |
+| p | after a completed run: prune the plan's scratch clones again (D125) |
 | ctrl+c | end planrun after a confirm in the dock (D91) |
 | f · 1–5 · t · s | follow · console filter · console times · split diff |
 | ctrl+k · ctrl+p | commands · go to file or action |

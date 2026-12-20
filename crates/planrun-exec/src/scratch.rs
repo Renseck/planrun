@@ -414,6 +414,58 @@ pub fn list(area: &Path, env: Env<'_>) -> Result<Vec<Listed>, ScratchError> {
     Ok(found)
 }
 
+/// Whether `scratch` is of plan `stem` and was made from `origin` (D125). The paths compare as
+/// given, then canonicalized.
+pub fn of_plan(scratch: &Scratch, origin: &Path, stem: &str) -> bool {
+    if scratch.info.plan != stem {
+        return false;
+    }
+    let made_from = Path::new(&scratch.info.origin);
+    if made_from == origin {
+        return true;
+    }
+    match (made_from.canonicalize(), origin.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The executed scratches of plan `stem` made from `origin`, by folder name: what the TUI
+/// offers to prune after a completed run (D125). Other scratches are neither read for their
+/// state nor sized.
+pub fn executed_of(
+    area: &Path,
+    origin: &Path,
+    stem: &str,
+    env: Env<'_>,
+) -> Result<Vec<Listed>, ScratchError> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir(area) else {
+        return Ok(found);
+    };
+    for entry in entries {
+        let dir = entry.map_err(io(area))?.path();
+        let Ok(scratch) = open(&dir) else {
+            continue;
+        };
+        if !of_plan(&scratch, origin, stem) || state(&scratch, env) != State::Executed {
+            continue;
+        }
+        found.push(Listed {
+            scratch,
+            state: State::Executed,
+            bytes: size(&dir),
+        });
+    }
+    found.sort_by(|a, b| a.scratch.dir.cmp(&b.scratch.dir));
+    Ok(found)
+}
+
+/// A size as `planrun scratch list` prints it: `1433.6 MB`.
+pub fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
 fn state(scratch: &Scratch, env: Env<'_>) -> State {
     if executed(scratch, env) {
         return State::Executed;
@@ -654,6 +706,46 @@ mod tests {
         let renamed = PathBuf::from("/src/ordo-renamed");
         assert_eq!(plan_of(resolve(&area, Some(&renamed), "p2")), "ordo-p2");
         let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[rustfmt::skip]
+    #[test]
+    fn a_scratch_is_of_a_plan_by_stem_and_origin() {
+        let area = area_with("of-plan", &[("ordo-p1", "p1", "/src/ordo")]);
+        let scratch = open(&area.join("ordo-p1")).unwrap_or_else(|e| panic!("{e}"));
+        let rows: [(&str, &str, bool); 3] = [
+            ("/src/ordo",  "p1", true),
+            ("/src/other", "p1", false),
+            ("/src/ordo",  "p2", false),
+        ];
+        for (origin, stem, want) in rows {
+            assert_eq!(of_plan(&scratch, Path::new(origin), stem), want, "{origin} {stem}");
+        }
+        let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[test]
+    fn only_executed_scratches_of_the_plan_are_offered() {
+        let area = area_with(
+            "executed-of",
+            &[
+                ("ordo-p1", "p1", "/src/ordo"),
+                ("ordo-p2", "p2", "/src/ordo"),
+            ],
+        );
+        let found =
+            executed_of(&area, Path::new("/src/ordo"), "p1", &[]).unwrap_or_else(|e| panic!("{e}"));
+        assert!(found.is_empty(), "never generated, never run: {found:?}");
+        let missing = area.join("missing");
+        let none = executed_of(&missing, Path::new("/src/ordo"), "p1", &[]);
+        assert!(none.is_ok_and(|v| v.is_empty()));
+        let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[test]
+    fn sizes_read_in_megabytes() {
+        assert_eq!(megabytes(0), "0.0 MB");
+        assert_eq!(megabytes(1_503_238_553), "1433.6 MB");
     }
 
     #[test]

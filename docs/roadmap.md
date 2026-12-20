@@ -247,7 +247,8 @@ Design: `docs/superpowers/specs/2026-12-20-p17-generate-retries-design.md`.
 
 `r` runs a plan and `R` runs from the selected task, as the design always said. The console
 renders the colours of command output and drops every other escape sequence (D124). The
-Plans table's PLAN column takes the free width.
+Plans table's PLAN column takes the free width. After a completed run the TUI offers to prune
+the plan's executed scratch clones (D125).
 Design: `docs/superpowers/specs/2026-12-20-p18-tui-fixes-design.md`.
 
 ## Backlog

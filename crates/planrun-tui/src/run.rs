@@ -17,6 +17,7 @@ use ratatui::style::Style;
 use planrun_exec::journal::{At, Outcome, Record};
 use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, RepoClasses};
 use planrun_exec::runner::Finished;
+use planrun_exec::scratch::{self, Listed, Scratch};
 use planrun_exec::shell::{OutLine, Stream};
 use planrun_exec::ui::{Question, Reply};
 use planrun_model::{ActionKind, ManifestPath, Plan};
@@ -167,12 +168,38 @@ pub struct Run {
     pub inspector: Inspector,
     /// Ctrl-C was pressed: the dock asks whether to end planrun (D91).
     pub ending: bool,
+    /// The plan's executed scratch clones after a completed run, and their prompt (D125).
+    pub prune: Prune,
     /// The spinner's frame.
     pub frame: u8,
     /// The clock at the last tick, for the running action's elapsed time.
     pub now: u64,
     /// Classifies the pending actions: the run's own DevReady classes once it started (D100).
     pub classifier: DefaultClassifier,
+}
+
+/// The plan's executed scratch clones after a completed run, and the prompt that offers to
+/// remove them (D125).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prune {
+    /// The clones still there.
+    pub clones: Vec<Listed>,
+    /// The prompt is open.
+    pub open: bool,
+    /// Their removal is running.
+    pub busy: bool,
+}
+
+impl Prune {
+    /// Their size on disk, as `planrun scratch list` prints it.
+    pub fn size(&self) -> String {
+        scratch::megabytes(self.clones.iter().map(|c| c.bytes).sum())
+    }
+
+    /// Whether `p` can open the prompt: clones are left and none is being removed.
+    pub fn offered(&self) -> bool {
+        !self.clones.is_empty() && !self.busy
+    }
 }
 
 /// What the upper right panel shows while a run is on.
@@ -230,6 +257,7 @@ impl Run {
             focus: 0,
             inspector: Inspector::Changes,
             ending: false,
+            prune: Prune::default(),
             frame: 0,
             now,
             classifier,
@@ -282,6 +310,81 @@ impl Run {
             task: None,
             spans: Vec::new(),
         });
+    }
+
+    /// The plan's executed scratch clones were found: the prompt opens when there are any.
+    pub fn scratches(&mut self, clones: Vec<Listed>) {
+        if clones.is_empty() {
+            return;
+        }
+        self.prune = Prune {
+            clones,
+            open: true,
+            busy: false,
+        };
+    }
+
+    /// The prompt's answer: `y` starts the removal (its clones returned), `n` or `esc` closes it.
+    pub fn prune_key(&mut self, key: Key) -> Option<Vec<Scratch>> {
+        match key {
+            Key::Char('y') => {
+                self.prune.open = false;
+                self.prune.busy = true;
+                Some(
+                    self.prune
+                        .clones
+                        .iter()
+                        .map(|c| c.scratch.clone())
+                        .collect(),
+                )
+            }
+            Key::Char('n') | Key::Esc => {
+                self.prune.open = false;
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The removal ended: one console line per clone; the clones removed leave the list.
+    pub fn pruned(&mut self, now: u64, results: Vec<(Scratch, Result<(), String>)>) {
+        self.prune.busy = false;
+        let mut removed = 0;
+        for (clone, result) in results {
+            let folder = clone.dir.display().to_string();
+            match result {
+                Ok(()) => {
+                    removed += 1;
+                    self.prune.clones.retain(|c| c.scratch.dir != clone.dir);
+                    let text = format!("pruned {folder}");
+                    self.event(
+                        now,
+                        Label::Event,
+                        (Glyph::Done, Token::Ok),
+                        String::new(),
+                        text,
+                        false,
+                    );
+                }
+                Err(e) => {
+                    let text = format!("{folder}: {e}");
+                    self.event(
+                        now,
+                        Label::Event,
+                        (Glyph::Failed, Token::Err),
+                        String::new(),
+                        text,
+                        true,
+                    );
+                }
+            }
+        }
+        let left = self.prune.clones.len();
+        let text = match left {
+            0 => format!("{removed} scratch clones pruned"),
+            n => format!("{removed} scratch clones pruned, {n} left: p offers them again"),
+        };
+        self.log(now, Label::Event, text, left > 0);
     }
 
     /// The run started, classifying with `devready` and `repo`.
@@ -945,15 +1048,23 @@ impl Run {
                 ("n".into(), "keep running".into()),
             ];
         }
+        if self.prune.open {
+            return vec![("y".into(), "prune".into()), ("n".into(), "keep".into())];
+        }
         if let Some(dock) = &self.dock {
             return dock.footer();
         }
         if !self.active() {
-            return vec![
+            let mut keys = vec![
                 ("esc".into(), "plans".into()),
                 ("F4".into(), "history".into()),
                 ("tab".into(), "next panel".into()),
             ];
+            if self.prune.offered() {
+                let n = self.prune.clones.len();
+                keys.insert(0, ("p".into(), format!("prune {n} clones")));
+            }
+            return keys;
         }
         vec![
             ("f".into(), "follow".into()),

@@ -9,6 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use planrun_exec::journal::End;
 use planrun_exec::policy::DefaultClassifier;
 
 use crate::chrome::{self, MIN, Nav};
@@ -300,6 +301,19 @@ impl App {
                 }
                 Vec::new()
             }
+            Done::Scratches(clones) => {
+                if let Some(run) = self.run.as_mut() {
+                    run.scratches(clones);
+                }
+                Vec::new()
+            }
+            Done::Pruned(results) => {
+                let now = self.now();
+                if let Some(run) = self.run.as_mut() {
+                    run.pruned(now, results);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -329,8 +343,17 @@ impl App {
             }
             RunMsg::Shell(reply) => return vec![Effect::Shell(reply)],
             RunMsg::Ended(result) => {
+                let completed = matches!(&result, Ok(f) if f.end == End::Completed);
                 run.ended(now, result);
-                return vec![Effect::Job(Job::Scan), Effect::Job(Job::Journals)];
+                let mut effects = vec![Effect::Job(Job::Scan), Effect::Job(Job::Journals)];
+                let stem = run
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned());
+                if let Some(stem) = stem.filter(|_| completed) {
+                    effects.push(Effect::Job(Job::Scratches { stem }));
+                }
+                return effects;
             }
         }
         Vec::new()
@@ -727,6 +750,16 @@ impl App {
                 Key::Char('n') | Key::Esc => run.ending = false,
                 _ => {}
             }
+            return Vec::new();
+        }
+        if run.prune.open {
+            return run
+                .prune_key(key)
+                .map(|clones| vec![Effect::Job(Job::Prune(clones))])
+                .unwrap_or_default();
+        }
+        if key == Key::Char('p') && !run.active() && run.prune.offered() {
+            run.prune.open = true;
             return Vec::new();
         }
         if let Some(dock) = run.dock.as_mut()

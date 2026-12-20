@@ -14,6 +14,7 @@ use planrun_exec::lock;
 use planrun_exec::policy::{DefaultClassifier, DevReadyEffects, RepoClasses};
 use planrun_exec::preflight::{self, DryRun};
 use planrun_exec::runner::resume::analyse;
+use planrun_exec::scratch::{self, Listed, Scratch};
 use planrun_exec::shell::SessionConfig;
 use planrun_exec::workspace::Workspace;
 use planrun_exec::{devready, repo_file};
@@ -43,6 +44,19 @@ pub struct Context {
 }
 
 impl Context {
+    /// The scratch area (D107): [`Context::env`]'s `PLANRUN_SCRATCH_DIR` and the rest first,
+    /// then the process's variables.
+    pub fn scratch_area(&self) -> Option<PathBuf> {
+        let var = |name: &str| {
+            self.env
+                .iter()
+                .find(|(k, _)| k.as_os_str() == name)
+                .map(|(_, v)| v.clone())
+                .or_else(|| std::env::var_os(name))
+        };
+        scratch::area_from(var, cfg!(windows))
+    }
+
     /// The journal directory, `<git-dir>/planrun`.
     pub fn journal_dir(&self) -> PathBuf {
         journal::dir(&self.git_dir)
@@ -258,6 +272,13 @@ pub enum Job {
         /// Its parsed plan.
         parsed: Arc<Parsed>,
     },
+    /// The executed scratch clones of plan `stem` made from this repository (D125).
+    Scratches {
+        /// The plan's stem.
+        stem: String,
+    },
+    /// Removes the scratch clones, one after another (D125).
+    Prune(Vec<Scratch>),
 }
 
 /// What a job found.
@@ -309,6 +330,11 @@ pub enum Done {
         /// The repo file's classes for the plan (D101), looked up with the dry run.
         repo: Arc<RepoClasses>,
     },
+    /// The plan's executed scratch clones; empty when there are none or the area cannot be
+    /// read.
+    Scratches(Vec<Listed>),
+    /// Each clone with its removal's result.
+    Pruned(Vec<(Scratch, Result<(), String>)>),
 }
 
 /// What a job sends when it panicked: its own failed state, with the panic's message (§2).
@@ -368,6 +394,13 @@ impl Job {
                     repo: Arc::default(),
                 })
             }
+            Job::Scratches { .. } => Box::new(|_| Done::Scratches(Vec::new())),
+            Job::Prune(clones) => {
+                let clones = clones.clone();
+                Box::new(move |e| {
+                    Done::Pruned(clones.into_iter().map(|c| (c, Err(e.clone()))).collect())
+                })
+            }
         }
     }
 
@@ -412,6 +445,21 @@ impl Job {
                     repo,
                 }
             }
+            Job::Scratches { stem } => {
+                let found = ctx
+                    .scratch_area()
+                    .and_then(|area| scratch::executed_of(&area, &ctx.root, &stem, &ctx.env).ok());
+                Done::Scratches(found.unwrap_or_default())
+            }
+            Job::Prune(clones) => Done::Pruned(
+                clones
+                    .into_iter()
+                    .map(|c| {
+                        let result = scratch::remove(&c).map_err(|e| e.to_string());
+                        (c, result)
+                    })
+                    .collect(),
+            ),
         }
     }
 }
@@ -615,3 +663,7 @@ fn live(ctx: &Context) -> Result<Option<Option<u32>>, String> {
         Err(e) => Err(format!("{}: {e}", dir.join("lock.live").display())),
     }
 }
+
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod tests;

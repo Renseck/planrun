@@ -9,7 +9,7 @@ use crate::glyph::Glyphs;
 use crate::theme::{Token, bold, on};
 
 /// The keys, as §7 lists them.
-pub const KEYS: [(&str, &str); 17] = [
+pub const KEYS: [(&str, &str); 18] = [
     ("F1 / ?", "help"),
     ("F2 F3 F4", "Plans · Plan · History"),
     ("↑↓ j k", "move"),
@@ -21,6 +21,10 @@ pub const KEYS: [(&str, &str); 17] = [
     ("a", "Inspect: the assumed policy"),
     ("c", "check the plans again"),
     ("o", "open a shell, when a question offers it"),
+    (
+        "p",
+        "after a completed run: prune the plan's scratch clones",
+    ),
     ("ctrl+c", "end planrun after a confirm in the dock (D91)"),
     (
         "f · 1–5 · t",

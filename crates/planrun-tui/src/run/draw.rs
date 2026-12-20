@@ -32,6 +32,7 @@ impl Run {
         }
         match &self.dock {
             _ if self.ending => draw_end(buf, lower, g),
+            _ if self.prune.open => self.draw_prune(buf, lower, g),
             Some(dock) => dock.draw(buf, lower, plan, self.focus == 2, g),
             None => self.draw_console(buf, lower, g),
         }
@@ -385,6 +386,51 @@ fn named(n: u8) -> Token {
         5 => Token::Meta,
         _ if n == 15 => Token::Fg,
         _ => Token::Fg2,
+    }
+}
+
+impl Run {
+    /// The prune prompt (D125): the plan's executed scratch clones, their size, `y` and `n`.
+    fn draw_prune(&self, buf: &mut Buffer, area: Rect, g: Glyphs) {
+        let surface = Surface::Well;
+        fill(buf, area, on(Token::Fg, surface.bg()));
+        fill(
+            buf,
+            Rect::new(area.x, area.y, area.width, 1),
+            on(Token::Fg, surface.band()),
+        );
+        let mut pen = Pen::new(buf, area.x, area.y, area.right(), g);
+        pen.glyph(Glyph::Band, fg(Token::Warn)).gap(1);
+        pen.glyph(Glyph::Waiting, bold(Token::Warn)).gap(1);
+        pen.text("PRUNE SCRATCH CLONES", bold(Token::Warn)).gap(2);
+        pen.text("the run completed", fg(Token::Fg2));
+        let stem = self
+            .path
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let n = self.prune.clones.len();
+        let question = format!(
+            "Prune {n} scratch clones of {stem} ({})?",
+            self.prune.size()
+        );
+        let right = area.right().saturating_sub(1);
+        Pen::new(buf, area.x + 2, area.y + 2, right, g).text(&question, bold(Token::Fg));
+        let last = area.bottom().saturating_sub(4);
+        for (i, clone) in self.prune.clones.iter().enumerate() {
+            let y = area.y + 3 + u16::try_from(i).unwrap_or(u16::MAX);
+            if y >= last {
+                break;
+            }
+            let line = format!(
+                "{}  {}",
+                clone.scratch.dir.display(),
+                scratch::megabytes(clone.bytes)
+            );
+            Pen::new(buf, area.x + 4, y, right, g).text(&line, fg(Token::Fg2));
+        }
+        let y = area.bottom().saturating_sub(3);
+        let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
+        pen.chip("y", "prune").gap(3).chip("n", "keep");
     }
 }
 
