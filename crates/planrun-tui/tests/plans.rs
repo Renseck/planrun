@@ -163,3 +163,38 @@ fn r_and_shift_r_open_the_plan_in_inspect() {
         );
     }
 }
+
+#[test]
+fn a_wide_terminal_shows_a_long_plan_name_whole() {
+    const LONG: &str = "2026-12-20-p18-a-long-generated-plan.md";
+    let setup = setup(&["assay-style.md"]);
+    std::fs::rename(setup.plans.join("assay-style.md"), setup.plans.join(LONG))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut narrow = setup.core();
+    let text = screen(&mut narrow);
+    let row = text
+        .lines()
+        .find(|l| l.contains("assay"))
+        .unwrap_or_else(|| panic!("no row:\n{text}"));
+    assert!(!row.contains(LONG), "120 columns cut it: {row}");
+    let backend = ratatui::backend::TestBackend::new(160, 40);
+    let mut wide = planrun_tui::driver::Core::new(
+        setup.app(),
+        ratatui::Terminal::new(backend).unwrap_or_else(|e| panic!("{e}")),
+        Box::new(support::Counted::default()),
+    );
+    wide.start();
+    let checked = wide.wait(Duration::from_secs(60), |app| {
+        app.plans()
+            .entries
+            .iter()
+            .any(|e| e.check.value().is_some_and(|f| f.parsed.is_some()))
+    });
+    assert!(checked, "the check did not finish");
+    let text = screen(&mut wide);
+    let row = text
+        .lines()
+        .find(|l| l.contains(LONG) && l.contains("assay"))
+        .unwrap_or_else(|| panic!("160 columns cut it:\n{text}"));
+    assert!(row.contains("valid"), "{row}");
+}

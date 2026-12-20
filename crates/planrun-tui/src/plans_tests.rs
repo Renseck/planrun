@@ -56,3 +56,10 @@ fn journalled_plans_are_the_recorded_files_that_exist() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(found, [dir.join("notes/p1.md")]);
 }
+
+#[test]
+fn the_plan_column_takes_the_free_width_and_never_less_than_25() {
+    assert_eq!(plan_width(0), 25);
+    assert_eq!(plan_width(72), 25);
+    assert_eq!(plan_width(112), 65);
+}

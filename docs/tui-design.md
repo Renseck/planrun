@@ -187,7 +187,7 @@ once its task holds an outcome that closes the gate (D75); no `applied`, no dura
 ### A. Plans (F2)
 
 A table of plan files, `PLAN · FORMAT · TASKS · CHECK · RUN`, with check and run as separate
-columns. The selected plan's detail shows the outline with a 16-cell coverage strip per task
+columns. PLAN takes the width the other columns leave, at least 25 cells. The selected plan's detail shows the outline with a 16-cell coverage strip per task
 (action, absorbed, manifest, note, manual; a non-zero manual count is always at least one cell),
 the CHECK diagnostics, the journal STATUS, and a PREFLIGHT line saying it is not a background
 check. The band says how many plans there are and where (`5 in ./plans`). Keys: `enter`

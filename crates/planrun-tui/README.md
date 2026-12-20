@@ -57,3 +57,5 @@ the greeter fixture or any repository with plans the default globs find (or pass
 11. **Coloured output** (D124). A plan whose script runs a tool that forces colour (`npx` with a
    test runner, `cargo test --color always`) shows its colours in the console, no `[32m` text;
    a progress bar shows its last frame.
+12. **Plan names.** At 160 columns a generated plan's name (`2026-12-20-p18-tui-fixes.md`)
+   shows whole in the Plans table; at 120 it is cut with `…`.

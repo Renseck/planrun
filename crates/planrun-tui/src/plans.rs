@@ -20,6 +20,18 @@ use crate::keys::Key;
 use crate::text;
 use crate::theme::{Token, bold, fg};
 
+/// The fixed columns after PLAN: FORMAT, TASKS, CHECK and RUN (its longest cell, a glyph, a
+/// space and `interrupted`, with room to spare).
+const FIXED: u16 = 13 + 6 + 12 + 14;
+/// The narrowest PLAN column.
+const PLAN_MIN: u16 = 25;
+
+/// The PLAN column's width in a table `width` cells wide: what the fixed columns and the left
+/// margin leave, at least 25.
+fn plan_width(width: u16) -> u16 {
+    width.saturating_sub(2 + FIXED).max(PLAN_MIN)
+}
+
 /// The detail panel's width, its hairline included.
 const DETAIL: u16 = 48;
 
@@ -293,7 +305,7 @@ impl Plans {
         let y = area.y + 2;
         let head = bold(Token::Fg3);
         let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
-        pen.cell("PLAN", 25, head)
+        pen.cell("PLAN", plan_width(area.width), head)
             .cell("FORMAT", 13, head)
             .cell("TASKS", 6, head)
             .cell("CHECK", 12, head)
@@ -352,7 +364,7 @@ impl Plans {
             on(Token::Fg)
         };
         let mut pen = Pen::new(buf, area.x + 2, y, area.right(), g);
-        pen.cell(&e.name, 25, name);
+        pen.cell(&e.name, plan_width(area.width), name);
         let file = e.check.value();
         let parsed = file.and_then(|f| f.parsed.as_ref());
         let format = match (parsed, file) {
