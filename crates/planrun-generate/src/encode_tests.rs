@@ -43,8 +43,9 @@ fn cr_and_esc_take_the_text_form_with_named_markers() {
         d.script
     );
     assert!(
-        d.script
-            .contains("$null = mkdir -Force (Split-Path -Parent $p)\n")
+        d.script.contains(
+            "$null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $p)\n"
+        )
     );
     assert!(!d.script.contains('\r') && !d.script.contains('\u{1b}'));
 }
@@ -60,7 +61,7 @@ fn other_controls_get_code_point_markers_and_no_final_newline_is_kept() {
         d.script
     );
     assert!(
-        !d.script.contains("mkdir"),
+        !d.script.contains("New-Item"),
         "a file in the root needs no folder"
     );
 }
@@ -171,13 +172,19 @@ fn a_changed_file_fails_the_check() {
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
     let file = dir.join("derived.ps1");
     std::fs::write(&file, script).unwrap_or_else(|e| panic!("{e}"));
+    // The exception's own message, not pwsh's rendering of it, which differs by platform and
+    // terminal (colours, line wrapping).
+    let catch = format!(
+        "try {{ & '{}' }} catch {{ $_.Exception.Message; exit 1 }}",
+        file.display()
+    );
     let out = Command::new("pwsh")
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(&file)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &catch])
         .current_dir(&dir)
         .output()
         .unwrap_or_else(|e| panic!("{e}"));
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("x.txt: sha256 "));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{stdout}");
+    assert!(stdout.contains("x.txt: sha256 "), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }

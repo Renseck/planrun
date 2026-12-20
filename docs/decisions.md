@@ -2119,7 +2119,8 @@ classed Destructive and stopped the run.
 - **The bytes form** (not UTF-8, or content that holds a marker's text, or a line starting with
   `'@`): base64 lines of 76 in a here-string, `-replace '\s', ''`, `Set-Content -AsByteStream
   -Value ([Convert]::FromBase64String($b))`.
-- **Both** make the file's folder (`mkdir -Force (Split-Path -Parent $p)`) when it is not the
+- **Both** make the file's folder (`New-Item -ItemType Directory -Force -Path (Split-Path
+  -Parent $p)`; not `mkdir`, which is the system's on Linux and macOS) when it is not the
   root, and end in a SHA-256 check of the written file against the blob that `throw`s with the
   path. The task's commit gate checks the blob afterwards, as for any file. A file with CR in a
   repository with `core.autocrlf=true` needs `-text` in `.gitattributes`, as the commit itself

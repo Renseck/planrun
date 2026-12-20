@@ -9,7 +9,7 @@
 //!   `[Convert]::FromBase64String` and written with `Set-Content -AsByteStream`. For content
 //!   that is not UTF-8, holds a marker's text, or has a line that would end the here-string.
 //!
-//! Both class as Modify (D68, D123): `Set-Content` and `mkdir`, `Split-Path`, `Get-FileHash`,
+//! Both class as Modify (D68, D123): `Set-Content` and `New-Item`, `Split-Path`, `Get-FileHash`,
 //! the `-replace` operator, `.Replace` and the one pure static call.
 
 use sha2::{Digest, Sha256};
@@ -63,12 +63,14 @@ fn escape(c: char) -> String {
 
 /// `$p = …`, and the line that makes the file's folder when it is not the root.
 fn head(path: &str) -> String {
-    let mkdir = if path.contains('/') {
-        "$null = mkdir -Force (Split-Path -Parent $p)\n"
+    // `New-Item`, not `mkdir`: on Linux and macOS, pwsh's `mkdir` is the system's, which takes
+    // no `-Force`.
+    let folder = if path.contains('/') {
+        "$null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $p)\n"
     } else {
         ""
     };
-    format!("$p = {}\n{mkdir}", quote(path))
+    format!("$p = {}\n{folder}", quote(path))
 }
 
 fn check(sha: &str) -> String {
