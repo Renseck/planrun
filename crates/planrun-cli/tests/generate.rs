@@ -403,6 +403,55 @@ fn every_file_plan_text_cannot_carry_is_refused_at_once() {
     assert_eq!(runs(&f.scratch_area()), None, "{out}");
 }
 
+#[test]
+fn the_scratch_resolves_from_its_clone_and_from_outside_a_repository() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let range = format!("{base}..HEAD");
+    let plan = f.outside().join("plan.md");
+    let plan = plan.to_string_lossy().into_owned();
+    let args = [
+        "generate",
+        &range,
+        "--scratch",
+        STEM,
+        "-o",
+        &plan,
+        "--no-replay",
+    ];
+    // D121: from a folder of the scratch's clone, the clone's scratch.
+    std::fs::create_dir_all(f.outside()).unwrap_or_else(|e| panic!("{e}"));
+    let (code, out) = planrun(&f, &clone.join("src"), &args);
+    assert_eq!(code, 0, "{out}");
+    // From outside any repository, the one scratch that names the stem.
+    let (code, out) = planrun(&f, &f.outside(), &args);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = planrun(
+        &f,
+        &f.outside(),
+        &["generate", &range, "--scratch", "p9-none", "-o", &plan],
+    );
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("no scratch for `p9-none`; make it in the origin repository"),
+        "{out}"
+    );
+    // From the clone, another stem is refused by name.
+    let (code, out) = planrun(
+        &f,
+        &clone,
+        &["generate", &range, "--scratch", "p9-none", "-o", &plan],
+    );
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains(&format!("the scratch clone of `{STEM}`, not of `p9-none`")),
+        "{out}"
+    );
+}
+
 /// The files in the scratch's `kept/`, by name (D118).
 fn kept(area: &Path) -> Vec<PathBuf> {
     let dir = area.join(format!("repo-{STEM}")).join("kept");

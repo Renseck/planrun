@@ -1777,7 +1777,8 @@ writes, and the plan file `planrun generate -o` writes, after its round trip pas
 
 ## D107 The scratch area and `planrun scratch`
 
-Amended by D113 (`generate`'s run beside the clone, Windows' path limit).
+Amended by D113 (`generate`'s run beside the clone, Windows' path limit) and D121 (`--scratch`
+from any folder).
 
 - `%LOCALAPPDATA%\planrun\scratch\` on Windows, `$XDG_DATA_HOME/planrun/scratch/` or
   `~/.local/share/planrun/scratch/` elsewhere; `PLANRUN_SCRATCH_DIR` overrides it (tests).
@@ -2043,3 +2044,19 @@ Amends D105's content rule. P17 spec §4.
   characters (`CR`, `ESC`, `NUL`, else `U+XXXX`, in the order they first occur). Other refusals
   (the prose file, the range) still end the build at once. A file a prose `derived` entry
   produces is not checked: the command writes it.
+
+## D121 `--scratch` from any folder
+
+Amends D107. P17 spec §5. `generate --scratch <stem>` took the repository's name from the
+current work tree's folder, so in the scratch clone it looked for `clone-<stem>`, and its error
+told the caller to make the scratch that existed.
+
+- **The scratch is (origin, stem)**, and `scratch.toml` records both. `scratch::resolve` finds
+  it in this order: the scratch whose clone the current work tree is (a folder `clone` in a
+  scratch folder of the area), refused by name when its plan is another stem; the origin's,
+  `<area>/<folder>-<stem>`; else the one scratch of the area whose `scratch.toml` names the
+  stem: none is "no scratch for `<stem>`; make it in the origin repository with
+  `planrun scratch new <stem>`", several are refused with their folders and origins.
+- **Never a guess:** the match is on `scratch.toml`'s `plan`, not on folder names, and two
+  scratches of one stem for two origins are refused outside both origins.
+- `-o` is unchanged: a relative path is relative to the current folder.

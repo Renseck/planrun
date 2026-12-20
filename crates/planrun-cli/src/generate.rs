@@ -95,7 +95,7 @@ pub fn generate(args: &Args, out: &mut String) -> u8 {
     code
 }
 
-/// The scratch of plan `stem` for the current directory's repository.
+/// The scratch of plan `stem`, from the origin, its clone or anywhere else (D121).
 fn find(stem: &str, out: &mut String) -> Result<scratch::Scratch, u8> {
     let Some(area) = scratch::area() else {
         out.push_str(&format!("planrun: {}\n", scratch::ScratchError::NoArea));
@@ -105,17 +105,9 @@ fn find(stem: &str, out: &mut String) -> Result<scratch::Scratch, u8> {
         out.push_str(&format!("planrun: the current directory: {e}\n"));
         USAGE
     })?;
-    let origin = Git::toplevel(&here, &[]).map_err(|e| {
-        out.push_str(&format!("planrun: not in a git repository: {e}\n"));
-        USAGE
-    })?;
-    let repo = origin
-        .file_name()
-        .map_or_else(|| "repo".to_owned(), |n| n.to_string_lossy().into_owned());
-    scratch::find(&area, &repo, stem).map_err(|e| {
-        out.push_str(&format!(
-            "planrun: {e}; make it with `planrun scratch new {stem}`\n"
-        ));
+    let toplevel = Git::toplevel(&here, &[]).ok();
+    scratch::resolve(&area, toplevel.as_deref(), stem).map_err(|e| {
+        out.push_str(&format!("planrun: {e}\n"));
         USAGE
     })
 }

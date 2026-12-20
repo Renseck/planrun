@@ -24,7 +24,7 @@ tree gets one file: the plan. The commands and their agent modes are in the plan
 4. **Write `prose.toml`** beside the clone: title, goal, intro, stated decisions, and per task its
    goal, notes and commands. Each task's last command sets `$gate = $LASTEXITCODE`. The schema is
    `crates/planrun-generate/src/prose.rs` in planrun's repository (D105).
-5. **Generate**, in Rens' repository:
+5. **Generate**, in Rens' repository (`--scratch` also resolves from the clone, D121):
    `planrun generate <base>..HEAD --scratch <plan stem> -o <plan path> --json`.
    After a review fix: the same with `--since <plan path>`. After a crash, or a failed run
    generated with `--keep-run`: `--resume`. The run folder goes when the run ends (D114).

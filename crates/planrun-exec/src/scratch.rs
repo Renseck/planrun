@@ -39,6 +39,28 @@ pub enum ScratchError {
     /// No `scratch.toml` in the folder.
     #[error("{0} is not a scratch: it has no scratch.toml")]
     NotScratch(PathBuf),
+    /// No scratch of the area has the plan stem (D121).
+    #[error(
+        "no scratch for `{0}`; make it in the origin repository with `planrun scratch new {0}`"
+    )]
+    NoScratch(String),
+    /// The command runs in the clone of another plan's scratch (D121).
+    #[error("this is the scratch clone of `{plan}`, not of `{stem}`")]
+    WrongStem {
+        /// The clone's own plan stem.
+        plan: String,
+        /// The stem asked for.
+        stem: String,
+    },
+    /// Several scratches have the plan stem, for different origins (D121).
+    #[error("{} scratches have the plan `{stem}`: {}; run in the origin repository of the one \
+             you mean", .dirs.len(), .dirs.join(", "))]
+    Ambiguous {
+        /// The stem asked for.
+        stem: String,
+        /// Each scratch's folder and origin, `<folder> (origin <path>)`.
+        dirs: Vec<String>,
+    },
     /// A file operation failed.
     #[error("{path}: {source}")]
     Io {
@@ -264,6 +286,67 @@ pub fn open(dir: &Path) -> Result<Scratch, ScratchError> {
 /// The scratch for plan `stem` of the repository whose folder is named `repo`.
 pub fn find(area: &Path, repo: &str, stem: &str) -> Result<Scratch, ScratchError> {
     open(&area.join(format!("{repo}-{stem}")))
+}
+
+/// The scratch for plan `stem`, wherever the command runs (D121). `toplevel` is the work-tree
+/// root of the current folder, `None` outside a repository. In order: the scratch whose clone
+/// `toplevel` is (refused when its plan is another); the origin's, `<area>/<folder>-<stem>`;
+/// else the one scratch of the area whose `scratch.toml` names `stem` (refused when there are
+/// several).
+pub fn resolve(area: &Path, toplevel: Option<&Path>, stem: &str) -> Result<Scratch, ScratchError> {
+    if let Some(top) = toplevel {
+        if let Some(scratch) = clone_of(area, top) {
+            if scratch.info.plan != stem {
+                return Err(ScratchError::WrongStem {
+                    plan: scratch.info.plan,
+                    stem: stem.to_owned(),
+                });
+            }
+            return Ok(scratch);
+        }
+        let repo = top
+            .file_name()
+            .map_or_else(|| "repo".to_owned(), |n| n.to_string_lossy().into_owned());
+        if let Ok(scratch) = find(area, &repo, stem) {
+            return Ok(scratch);
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(area) {
+        for entry in entries.flatten() {
+            if let Ok(scratch) = open(&entry.path())
+                && scratch.info.plan == stem
+            {
+                found.push(scratch);
+            }
+        }
+    }
+    found.sort_by(|a, b| a.dir.cmp(&b.dir));
+    if found.len() > 1 {
+        return Err(ScratchError::Ambiguous {
+            stem: stem.to_owned(),
+            dirs: found
+                .iter()
+                .map(|s| format!("{} (origin {})", s.dir.display(), s.info.origin))
+                .collect(),
+        });
+    }
+    found
+        .pop()
+        .ok_or_else(|| ScratchError::NoScratch(stem.to_owned()))
+}
+
+/// The scratch whose clone is `top`: a folder named `clone` in a scratch folder of `area`.
+fn clone_of(area: &Path, top: &Path) -> Option<Scratch> {
+    if top.file_name()? != CLONE {
+        return None;
+    }
+    let dir = top.parent()?;
+    let parent = std::fs::canonicalize(dir.parent()?).ok()?;
+    if parent != std::fs::canonicalize(area).ok()? {
+        return None;
+    }
+    open(dir).ok()
 }
 
 /// How far a scratch got.
@@ -515,6 +598,108 @@ mod tests {
         let a = scratch_in("/area/planrun-2026-12-06-p14-release", stem);
         let b = scratch_in("/area/DevReady-2026-12-06-p14-release", stem);
         assert_ne!(a.run_dir(stem), b.run_dir(stem));
+    }
+
+    /// An area under the OS temp directory with a scratch folder per (folder, plan, origin).
+    fn area_with(name: &str, scratches: &[(&str, &str, &str)]) -> PathBuf {
+        let area =
+            std::env::temp_dir().join(format!("planrun-resolve-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&area);
+        for (folder, plan, origin) in scratches {
+            let dir = area.join(folder);
+            std::fs::create_dir_all(dir.join(CLONE).join("src")).unwrap_or_else(|e| panic!("{e}"));
+            let info = Info {
+                schema: 1,
+                origin: (*origin).to_owned(),
+                origin_url: None,
+                base: "0".repeat(40),
+                plan: (*plan).to_owned(),
+                created: 1,
+            };
+            let text = toml::to_string(&info).unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(dir.join(INFO), text).unwrap_or_else(|e| panic!("{e}"));
+        }
+        area
+    }
+
+    fn plan_of(found: Result<Scratch, ScratchError>) -> String {
+        found
+            .map(|s| s.dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_scratch_resolves_from_the_origin_the_clone_and_elsewhere() {
+        let area = area_with(
+            "one",
+            &[
+                ("ordo-p1", "p1", "/src/ordo"),
+                ("ordo-p2", "p2", "/src/ordo"),
+            ],
+        );
+        let origin = PathBuf::from("/src/ordo");
+        assert_eq!(plan_of(resolve(&area, Some(&origin), "p1")), "ordo-p1");
+        let clone = area.join("ordo-p1").join(CLONE);
+        assert_eq!(plan_of(resolve(&area, Some(&clone), "p1")), "ordo-p1");
+        assert_eq!(plan_of(resolve(&area, None, "p2")), "ordo-p2");
+        let renamed = PathBuf::from("/src/ordo-renamed");
+        assert_eq!(plan_of(resolve(&area, Some(&renamed), "p2")), "ordo-p2");
+        let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[test]
+    fn the_clone_of_another_plan_is_refused() {
+        let area = area_with(
+            "wrong",
+            &[
+                ("ordo-p1", "p1", "/src/ordo"),
+                ("ordo-p2", "p2", "/src/ordo"),
+            ],
+        );
+        let clone = area.join("ordo-p1").join(CLONE);
+        let err = resolve(&area, Some(&clone), "p2")
+            .err()
+            .unwrap_or_else(|| panic!("it resolved"));
+        assert!(matches!(err, ScratchError::WrongStem { .. }), "{err}");
+        assert!(err.to_string().contains("`p1`, not of `p2`"), "{err}");
+        let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[test]
+    fn two_origins_with_one_stem_are_refused_from_elsewhere() {
+        let area = area_with("two", &[("a-p1", "p1", "/src/a"), ("b-p1", "p1", "/src/b")]);
+        let err = resolve(&area, None, "p1")
+            .err()
+            .unwrap_or_else(|| panic!("it resolved"));
+        let text = err.to_string();
+        assert!(
+            text.starts_with("2 scratches have the plan `p1`: "),
+            "{text}"
+        );
+        assert!(
+            text.contains("(origin /src/a)") && text.contains("(origin /src/b)"),
+            "{text}"
+        );
+        // From one of the origins, it is that origin's.
+        assert_eq!(
+            plan_of(resolve(&area, Some(Path::new("/src/b")), "p1")),
+            "b-p1"
+        );
+        let _ = std::fs::remove_dir_all(&area);
+    }
+
+    #[test]
+    fn no_scratch_says_where_to_make_it() {
+        let area = area_with("none", &[]);
+        let err = resolve(&area, None, "p9")
+            .err()
+            .unwrap_or_else(|| panic!("it resolved"));
+        assert_eq!(
+            err.to_string(),
+            "no scratch for `p9`; make it in the origin repository with `planrun scratch new p9`"
+        );
+        let _ = std::fs::remove_dir_all(&area);
     }
 
     #[test]
