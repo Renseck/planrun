@@ -355,6 +355,54 @@ fn a_destructive_command_is_refused_before_the_run() {
     assert!(!out.contains("P1-T1, step "), "{out}");
 }
 
+#[test]
+fn every_file_plan_text_cannot_carry_is_refused_at_once() {
+    if !pwsh() {
+        return;
+    }
+    let f = Fixture::greeter(false);
+    let (clone, base) = scratch(&f, GATE);
+    let files: [(&str, &[u8]); 4] = [
+        ("bin.dat", &[0xff, 0xfe, 0x00]),
+        ("crlf.txt", b"one\r\ntwo\r\n"),
+        ("esc.txt", b"\x1b[0;32mok\x1b[0m\n"),
+        ("tab.txt", b"a\tb\n"),
+    ];
+    for (name, bytes) in files {
+        std::fs::write(clone.join(name), bytes).unwrap_or_else(|e| panic!("{e}"));
+    }
+    git(&f, &clone, &["add", "-A"]);
+    git(&f, &clone, &["commit", "-q", "-m", "P1-T3: fixtures"]);
+    let prose_path = clone.with_file_name("prose.toml");
+    let prose = std::fs::read_to_string(&prose_path).unwrap_or_else(|e| panic!("{e}"));
+    let prose = format!(
+        "{prose}\n[tasks.\"P1-T3\"]\ngoal = \"Fixtures.\"\ncommands = [[\"Gate\", {GATE:?}]]\n"
+    );
+    std::fs::write(&prose_path, prose).unwrap_or_else(|e| panic!("{e}"));
+    let range = format!("{base}..HEAD");
+    let plan = plan_path();
+    let (code, out) = planrun(
+        &f,
+        f.path(),
+        &["generate", &range, "--scratch", STEM, "-o", &plan],
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("error[unwritable-content]: 3 files cannot be written"),
+        "{out}"
+    );
+    let at = |needle: &str| {
+        out.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {out}"))
+    };
+    let bin = at("P1-T3 bin.dat: not UTF-8");
+    let crlf = at("P1-T3 crlf.txt: control characters (CR)");
+    let esc = at("P1-T3 esc.txt: control characters (ESC)");
+    assert!(bin < crlf && crlf < esc, "{out}");
+    assert!(!out.contains("tab.txt"), "{out}");
+    assert_eq!(runs(&f.scratch_area()), None, "{out}");
+}
+
 /// The files in the scratch's `kept/`, by name (D118).
 fn kept(area: &Path) -> Vec<PathBuf> {
     let dir = area.join(format!("repo-{STEM}")).join("kept");

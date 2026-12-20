@@ -16,16 +16,9 @@ pub enum GenerateError {
     /// quality floor asks (D105).
     #[error("{0}")]
     Refused(String),
-    /// A file cannot be written as plan text.
-    #[error("{path} in {task}: {why}")]
-    Content {
-        /// The task.
-        task: String,
-        /// The path.
-        path: String,
-        /// Why.
-        why: String,
-    },
+    /// Files that cannot be written as plan text, every one of the range (D120).
+    #[error("{} cannot be written as plan text:\n  {}", count(.0.len(), "file"), lines(.0))]
+    Content(Vec<ContentRefusal>),
     /// Commands the run would stop on: Destructive scripts the prose file does not skip
     /// (D119), one line each.
     #[error("{} would stop the run (--auto read,build,modify): skip them in the prose file or \
@@ -48,6 +41,25 @@ pub enum GenerateError {
     Io(String),
 }
 
+/// A file of a task's commit that plan text cannot carry (D120).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentRefusal {
+    /// The task.
+    pub task: String,
+    /// The path.
+    pub path: String,
+    /// Why.
+    pub why: String,
+}
+
+fn lines(refusals: &[ContentRefusal]) -> String {
+    refusals
+        .iter()
+        .map(|r| format!("{} {}: {}", r.task, r.path, r.why))
+        .collect::<Vec<_>>()
+        .join("\n  ")
+}
+
 /// `1 command`, `2 commands`.
 fn count(n: usize, noun: &str) -> String {
     if n == 1 {
@@ -64,7 +76,7 @@ impl GenerateError {
             GenerateError::Prose(_) => "bad-prose",
             GenerateError::Range(_) => "bad-range",
             GenerateError::Refused(_) => "refused",
-            GenerateError::Content { .. } => "unwritable-content",
+            GenerateError::Content(_) => "unwritable-content",
             GenerateError::NeedsQuestion(_) => "needs-question",
             GenerateError::PathTooLong(_) => "path-too-long",
             GenerateError::Run(_) => "run-failed",

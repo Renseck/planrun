@@ -1736,6 +1736,8 @@ in this order. Ids are 40 lowercase hex (planrun's git layer reads SHA-1 reposit
 
 ## D105 `planrun generate`
 
+Amended by D120 (content: every refusal at once, every control character).
+
 Design: `docs/superpowers/specs/2026-12-05-generate-design.md`; the proposal it implements:
 `docs/superpowers/specs/2026-12-05-pack-proposal.md`.
 
@@ -2027,3 +2029,17 @@ it, after the tasks before it had built and tested.
   "run" (an `Ask`, a file outside the task's files) and acknowledges Manuals, so a typed `yes` is
   the one decision that stops it. The preflight lists exactly what would stop the run; the run's
   own check stays.
+
+## D120 Every file plan text cannot carry, at once
+
+Amends D105's content rule. P17 spec §4.
+
+- **Which content.** A file of a task's commit cannot be plan text when it is over 1 MiB, not
+  UTF-8, or holds a control character: a C0 control other than TAB and LF, DEL, or a C1 control
+  (Unicode's `Cc`). D105 refused only CR. The parser turns CR into LF; the others went into the
+  plan as they were, and `planrun show` and the TUI printed them, escape sequences included.
+- **One error for the whole range.** `build` collects every such file of every task and refuses
+  once, code `unwritable-content`, one line per file in task and path order, naming the control
+  characters (`CR`, `ESC`, `NUL`, else `U+XXXX`, in the order they first occur). Other refusals
+  (the prose file, the range) still end the build at once. A file a prose `derived` entry
+  produces is not checked: the command writes it.

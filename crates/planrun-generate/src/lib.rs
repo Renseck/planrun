@@ -27,4 +27,4 @@ pub mod run;
 pub mod since;
 pub mod verdict;
 
-pub use error::GenerateError;
+pub use error::{ContentRefusal, GenerateError};

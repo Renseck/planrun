@@ -10,9 +10,9 @@ use planrun_model::{ChangeKind, GeneratedMarker, ObjectId, PathPattern, RepoPath
 use planrun_parse::write::{Block, WriteEntry, WriteExpect, WritePlan, WriteStep, WriteTask};
 use regex::Regex;
 
-use crate::GenerateError;
 use crate::history::{self, Commit, Status};
 use crate::prose::{Prose, ProseTask};
+use crate::{ContentRefusal, GenerateError};
 
 /// A modified file of up to this many lines is written as full contents (planbuild's
 /// `FULL_LIMIT`, D105); an added file always is.
@@ -107,14 +107,18 @@ pub fn build(inputs: &Inputs<'_>) -> Result<Built, GenerateError> {
     let order = order(&commits, prose)?;
     let mut tasks = Vec::new();
     let mut built = Vec::new();
+    let mut refusals = Vec::new();
     for (id, commit) in order {
         let entry = prose
             .tasks
             .get(&id)
             .ok_or_else(|| refused(format!("{id} has no entry in the prose file")))?;
-        let (task, info) = build_task(inputs, &id, commit, entry)?;
+        let (task, info) = build_task(inputs, &id, commit, entry, &mut refusals)?;
         tasks.push(task);
         built.push(info);
+    }
+    if !refusals.is_empty() {
+        return Err(GenerateError::Content(refusals));
     }
     let marker = GeneratedMarker {
         format: "assay".into(),
@@ -216,6 +220,7 @@ fn build_task(
     id: &str,
     commit: Option<Commit>,
     entry: &ProseTask,
+    refusals: &mut Vec<ContentRefusal>,
 ) -> Result<(WriteTask, BuiltTask), GenerateError> {
     if entry.goal.trim().is_empty() {
         return Err(refused(format!("{id}: the goal is empty")));
@@ -282,7 +287,7 @@ fn build_task(
         }
     };
     let (files, derived, mut steps) = match &commit {
-        Some(c) => files(inputs, c, entry)?,
+        Some(c) => files(inputs, c, entry, refusals)?,
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     if !entry.commands.is_empty() {
@@ -338,8 +343,13 @@ fn script(command: &str) -> Block {
 type Files = (Vec<WriteEntry>, Vec<String>, Vec<WriteStep>);
 
 /// The Files list, the derived paths, and the steps that write the files and run the derived
-/// commands.
-fn files(inputs: &Inputs<'_>, commit: &Commit, entry: &ProseTask) -> Result<Files, GenerateError> {
+/// commands. A file plan text cannot carry goes into `refusals` instead of a block (D120).
+fn files(
+    inputs: &Inputs<'_>,
+    commit: &Commit,
+    entry: &ProseTask,
+    refusals: &mut Vec<ContentRefusal>,
+) -> Result<Files, GenerateError> {
     let id = &commit.task;
     let globs = entry
         .derived
@@ -383,7 +393,14 @@ fn files(inputs: &Inputs<'_>, commit: &Commit, entry: &ProseTask) -> Result<File
             derived.push(path.clone());
             continue;
         }
-        blocks.push(file_block(inputs.git, commit, entry, change.status, path)?);
+        match file_block(inputs.git, commit, entry, change.status, path)? {
+            Ok(block) => blocks.push(block),
+            Err(why) => refusals.push(ContentRefusal {
+                task: commit.task.clone(),
+                path: path.clone(),
+                why,
+            }),
+        }
     }
     let mut steps = Vec::new();
     if !blocks.is_empty() {
@@ -406,49 +423,81 @@ fn files(inputs: &Inputs<'_>, commit: &Commit, entry: &ProseTask) -> Result<File
     Ok((entries, derived, steps))
 }
 
+/// Whether `c` is a character plan text cannot carry: a C0 control other than TAB and LF, DEL,
+/// or a C1 control (D120). The parser turns CR into LF; the others would reach the terminal
+/// that shows the plan.
+pub fn is_control(c: char) -> bool {
+    c.is_control() && c != '\t' && c != '\n'
+}
+
+/// A control character's name in a refusal or a marker: `CR`, `ESC`, `NUL`, else `U+XXXX`.
+pub fn control_name(c: char) -> String {
+    match c {
+        '\r' => "CR".to_owned(),
+        '\u{1b}' => "ESC".to_owned(),
+        '\0' => "NUL".to_owned(),
+        _ => format!("U+{:04X}", u32::from(c)),
+    }
+}
+
+/// Why `bytes` cannot be written as plan text, or `None` (D120): more than 1 MiB, not UTF-8,
+/// or control characters, named in the order they first occur.
+pub fn unwritable(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_BYTES {
+        return Some("larger than 1 MiB: make it a derived change".to_owned());
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("not UTF-8 text (binary): make it a derived change".to_owned());
+    };
+    let mut found: Vec<char> = Vec::new();
+    for c in text.chars().filter(|c| is_control(*c)) {
+        if !found.contains(&c) {
+            found.push(c);
+        }
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = found.into_iter().map(control_name).collect();
+    Some(format!(
+        "control characters ({}), which plan text cannot carry: make it a derived change",
+        names.join(", ")
+    ))
+}
+
+/// The block that writes `path`, or why plan text cannot carry it (D120).
 fn file_block(
     git: &Git,
     commit: &Commit,
     entry: &ProseTask,
     status: Status,
     path: &str,
-) -> Result<Block, GenerateError> {
+) -> Result<Result<Block, String>, GenerateError> {
     if status == Status::Deleted {
-        return Ok(Block::Delete {
+        return Ok(Ok(Block::Delete {
             path: path.to_owned(),
-        });
+        }));
     }
-    let content = |why: &str| GenerateError::Content {
-        task: commit.task.clone(),
-        path: path.to_owned(),
-        why: why.to_owned(),
-    };
     let bytes = history::blob(git, &commit.id, path)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(content("larger than 1 MiB: make it a derived change"));
+    if let Some(why) = unwritable(&bytes) {
+        return Ok(Err(why));
     }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| content("not UTF-8 text (binary): make it a derived change"))?;
-    if text.contains('\r') {
-        return Err(content(
-            "it holds CR bytes, which plan text cannot carry: make it a derived change",
-        ));
-    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     let diff = history::diff(git, commit, path)?;
     let lines = text.lines().count();
     let full = status == Status::Added
         || entry.full.iter().any(|p| p == path)
         || (lines <= FULL_LIMIT && !entry.diff.iter().any(|p| p == path));
     if full && !history::has_mode(&diff) && (text.is_empty() || text.ends_with('\n')) {
-        return Ok(Block::Write {
+        return Ok(Ok(Block::Write {
             path: path.to_owned(),
             body: text,
-        });
+        }));
     }
-    Ok(Block::Patch {
+    Ok(Ok(Block::Patch {
         path: path.to_owned(),
         patch: diff,
-    })
+    }))
 }
 
 /// `run` with `Import-Module DevReady` first when it calls a function DevReady's effects file
@@ -502,5 +551,45 @@ fn commit_step(id: &str, commit: &Commit, gated: bool) -> WriteStep {
     WriteStep {
         title: "commit".to_owned(),
         blocks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_with_tab_and_lf_is_written() {
+        assert_eq!(unwritable(b"a\tb\nc\n"), None);
+        assert_eq!(unwritable("caf\u{e9} \u{2014}\n".as_bytes()), None);
+    }
+
+    #[test]
+    fn control_characters_are_named_in_order() {
+        let why = unwritable(b"a\x1b[0m\r\n\x1b\x07\r\n").unwrap_or_default();
+        assert!(
+            why.starts_with("control characters (ESC, CR, U+0007), "),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn del_nul_and_c1_controls_count() {
+        for (bytes, name) in [
+            (&b"\x7f"[..], "U+007F"),
+            (&b"\x00"[..], "NUL"),
+            ("\u{85}".as_bytes(), "U+0085"),
+            (&b"\x0c"[..], "U+000C"),
+        ] {
+            let why = unwritable(bytes).unwrap_or_default();
+            assert!(why.contains(&format!("({name})")), "{name}: {why}");
+        }
+    }
+
+    #[test]
+    fn binary_and_large_files_are_refused() {
+        assert!(unwritable(&[0xff, 0xfe]).is_some_and(|w| w.starts_with("not UTF-8")));
+        let big = vec![b'a'; MAX_BYTES + 1];
+        assert!(unwritable(&big).is_some_and(|w| w.starts_with("larger than 1 MiB")));
     }
 }
